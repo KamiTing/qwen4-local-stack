@@ -74,7 +74,7 @@ $compose = Join-Path $PSScriptRoot 'compose.yaml'
 & docker compose -f $compose up -d --wait gateway
 if ($LASTEXITCODE -ne 0) { throw 'Model gateway startup failed.' }
 
-Write-Host "Pi Docker: $workspaceDir = /workspace; $($env:PI_DOCKER_MODEL); thinking off."
+Write-Host "Pi Docker: $workspaceDir = /workspace; $($env:PI_DOCKER_MODEL); thinking high."
 $runArgs = @('compose', '-f', $compose, 'run', '--rm', '--no-deps')
 if ($PrintMode) { $runArgs += '-T' }
 $runArgs += @('-e', "PI_DOCKER_PROVIDER=$provider", '-e', "PI_DOCKER_MODEL=$($env:PI_DOCKER_MODEL)", 'pi')
