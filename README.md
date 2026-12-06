@@ -1,0 +1,165 @@
+# Qwen4-35B-A3B MTP 192K + Pi Docker 隔離沙盒
+
+一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 192K** 推論與代理環境，包含：
+
+- **自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 **196,608 tokens（192K）** 上下文、KV Cache `q8_0` 量化、Flash Attention、MTP Draft 加速與視覺輸入（`mmproj`）。
+- **Pi 1.8.0 Docker 隔離沙盒**：無直連外網、無 `docker.sock`、根檔案系統唯讀，僅掛載指定工作目錄；透過 `gateway` 容器提供受控模型轉發、防 SSRF 的 `web_search` / `web_fetch` 上網工具，以及選用的本機生圖橋接。
+
+> 本倉庫不含任何大型權重檔（`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
+
+---
+
+## 系統需求
+
+- **作業系統**：Windows 10/11（PowerShell 5.1+）
+- **硬體建議**：NVIDIA GPU（CUDA）、建議 16 GB+ VRAM 與 32 GB+ 系統 RAM（可透過 `.env` 調整 `QWEN4_N_CPU_MOE` 分配 MoE 層到 CPU）
+- **工具**：
+  - Git、CMake、Ninja、Visual Studio 2022 Build Tools（C++ 桌面開發）
+  - CUDA Toolkit（依你的顯示卡架構設定 `CUDA_ARCH`，例如 RTX 50 系列 `120`、RTX 40 系列 `89`、RTX 30 系列 `86`）
+  - Python 3.10+（建置 MTP GGUF 需要 `numpy`：`pip install numpy`）
+  - Docker Desktop
+
+---
+
+## 從零開始建置步驟
+
+### 步驟 1：Clone 並建立設定檔
+
+```powershell
+git clone <your-repo-url> qwen4-local-stack
+cd qwen4-local-stack
+copy .env.example .env
+```
+
+打開 `.env`，依你的環境調整：
+- `CUDA_ARCH`：改成你的 GPU Compute Capability（例如 RTX 4090 填 `89`，RTX 5090 填 `120`）。
+- `WORKSPACE_DIR`：要掛載給 Pi 作為 `/workspace` 的宿主目錄（預設 `.` 即本倉庫根目錄）。
+- `QWEN4_N_CPU_MOE`：放在 CPU 的 MoE 層數（VRAM 越大可調越小以加速；預設 `34`）。
+
+---
+
+### 步驟 2：編譯已套用 Patch 的 `llama.cpp`
+
+執行建置腳本（會自動 clone `ggml-org/llama.cpp@2ed8d09`、套用 `patches/llama-cpp-qwen4-loop.patch` 並編譯 `llama-server`、`llama-quantize`、`llama-cli`）：
+
+```powershell
+# 若非 RTX 50 系列，先指定 CUDA_ARCH（例如 RTX 40 系列為 89）
+set CUDA_ARCH=89
+.\scripts\build-llama-cpp.cmd
+```
+
+完成後會在 `third_party\llama.cpp\build\bin\` 產生 `llama-server.exe` 與 `llama-quantize.exe`。
+
+---
+
+### 步驟 3：下載主模型 GGUF（與選用視覺 mmproj）
+
+```powershell
+# 下載主模型 Q4_K_M (~36 GB，含斷點續傳與 SHA-256 校驗) 與 BF16 mmproj (~900 MB)
+python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
+```
+
+- 模型來源：`OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`（revision `81a0b3d826fcfb27cdc3a04ee91df94218a451d7`，完整 metadata 與 SHA-256 見 `scripts/model/source.json`）。
+
+---
+
+### 步驟 4：建置 MTP 192K Draft 模型（Q4_K_M）
+
+1. 從 Hugging Face 分片僅下載 MTP 所需張量（約數 GB，不需下載完整 70GB BF16）：
+   ```powershell
+   python .\scripts\mtp\fetch_mtp.py --download --out .\models\mtp-raw
+   ```
+2. 組裝為獨立 BF16 MTP GGUF（需 `pip install numpy`）：
+   ```powershell
+   python .\scripts\mtp\build_mtp_gguf.py `
+     --src-gguf .\models\Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf `
+     --raw-dir .\models\mtp-raw `
+     --dst-gguf .\models\Qwen4-35B-A3B-Uncensored-MTP-BF16.gguf
+   ```
+3. 使用剛剛編好的 `llama-quantize` 量化為 `Q4_K_M`（約 1.27 GB）：
+   ```powershell
+   .\third_party\llama.cpp\build\bin\llama-quantize.exe `
+     .\models\Qwen4-35B-A3B-Uncensored-MTP-BF16.gguf `
+     .\models\Qwen4-35B-A3B-Uncensored-MTP-Q4_K_M.gguf `
+     Q4_K_M
+   ```
+   量化完成後可刪除暫存的 `.\models\mtp-raw` 與 `Qwen4-35B-A3B-Uncensored-MTP-BF16.gguf`。
+
+---
+
+### 步驟 5：建置並啟動 Pi Docker 隔離環境
+
+1. 建置 Docker 映像（內含 Pi 1.8.0、`python3`、`curl`、受控上網擴充）：
+   ```powershell
+   docker compose -f .\pi-docker\compose.yaml build
+   ```
+2. 啟動 192K 模型伺服器並進入 Pi：
+   ```powershell
+   .\Start-Pi.cmd
+   ```
+   - 若只想單獨啟停 `llama-server` 192K（不開 Pi），可直接執行：
+     ```powershell
+     .\scripts\Start-Llama-192K.ps1          # 啟動
+     .\scripts\Start-Llama-192K.ps1 -Stop    # 停止
+     ```
+
+3. **驗證隔離與上網工具**：
+   ```powershell
+   docker compose -f .\pi-docker\compose.yaml up -d --wait gateway
+   docker compose -f .\pi-docker\compose.yaml run --rm --no-deps -T --entrypoint node pi /workspace/pi-docker/verify-isolation.mjs
+   ```
+   預期輸出 `PASS: ... 192K-only gateway, direct network blocked, SSRF blocked, web_search & web_fetch verified`。
+
+---
+
+### （選用）步驟 6：啟用本機生圖橋接
+
+如果想讓 Pi 透過工具呼叫本機生圖（`Qwen-Image-2.1` 或 `Chroma1-HD`），生圖時會自動暫停 `llama-server` 釋放顯存並在完成後恢復：
+
+```powershell
+# 1. 編譯 stable-diffusion.cpp
+.\scripts\image\build-sd-cpp.cmd
+
+# 2. 下載生圖模型（擇一或全下載）
+python .\scripts\image\download_qwen_image21.py --out .\models\image\qwen-image-2.1
+python .\scripts\image\download_chroma.py --out .\models\image\chroma
+
+# 3. 在 .env 設定 ENABLE_IMAGE_BRIDGE=1，再啟動 Start-Pi.cmd
+```
+
+---
+
+## 目錄結構
+
+```text
+.
+├── .env.example                    # 本機路徑、CUDA_ARCH、GPU offload 參數範本
+├── Start-Pi.cmd                    # Windows 雙擊入口
+├── AGENT.md                        # AI Agent 協作與維護指南
+├── patches/
+│   ├── llama-cpp-qwen4-loop.patch  # llama.cpp (2ed8d09) Qwen4 Loop/PPL patch
+│   └── UPSTREAM_REFS.md            # 上游倉庫與 commit 紀錄
+├── pi-docker/
+│   ├── Dockerfile / .dockerignore  # Pi 1.8.0 + python3 + curl 隔離映像
+│   ├── compose.yaml                # gateway + internal 隔離網路 + pi 容器
+│   ├── entrypoint.sh               # Pi 啟動腳本（載入受控 web-tools.mjs）
+│   ├── gateway.mjs                 # 192K 模型代理 + 防 SSRF 上網代理 + 生圖轉發
+│   ├── web-tools.mjs               # Pi 擴充工具（web_search / web_fetch / 生圖）
+│   ├── models.json / settings.json # 192K 模型與自動壓縮設定
+│   ├── Start-Pi-Docker.ps1         # 整合啟動腳本
+│   └── verify-isolation.mjs        # 隔離與安全自動化驗證
+└── scripts/
+    ├── build-llama-cpp.cmd         # 自動 clone + patch + 編譯 llama.cpp
+    ├── Start-Llama-192K.ps1        # 啟停 llama-server MTP 192K
+    ├── model/
+    │   ├── source.json             # 主模型 HF 來源與 SHA-256
+    │   └── download_qwen4.py       # 斷點續傳下載主模型與 mmproj
+    ├── mtp/
+    │   ├── fetch_mtp.py            # 下載 MTP 張量
+    │   └── build_mtp_gguf.py       # 組裝獨立 MTP GGUF
+    └── image/
+        ├── build-sd-cpp.cmd        # 編譯 stable-diffusion.cpp
+        ├── download_qwen_image21.py
+        ├── download_chroma.py
+        └── image_bridge.py         # 本機生圖 HTTP 橋接服務
+```

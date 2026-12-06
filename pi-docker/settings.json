@@ -1,0 +1,10 @@
+{
+  "defaultProvider": "llamacpp",
+  "defaultModel": "qwen4-mtp:192k",
+  "defaultThinkingLevel": "off",
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 8192,
+    "keepRecentTokens": 12000
+  }
+}

@@ -1,0 +1,34 @@
+# Local config, third-party builds, weights & logs
+.env
+models/
+third_party/
+logs/
+
+# Model weights & large binaries
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.exe
+*.dll
+*.pyd
+
+# Logs, runtime state & sessions
+*.log
+*.pid
+.pi-docker/
+sessions/
+outputs/images/
+
+# Python / Node caches & vendored deps
+__pycache__/
+*.pyc
+router-deps/
+tools-deps/
+node_modules/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

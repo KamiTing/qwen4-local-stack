@@ -1,0 +1,58 @@
+name: qwen-pi-sandbox
+services:
+  gateway:
+    image: qwen-pi-sandbox:1.8.0
+    build: .
+    entrypoint: ["node", "/opt/pi-sandbox/gateway.mjs"]
+    working_dir: /opt/pi-sandbox
+    environment:
+      ACTIVE_MODEL: ${PI_DOCKER_MODEL:-qwen4-mtp:192k}
+      LLAMA_PORT: ${LLAMA_PORT:-11441}
+      IMAGE_BRIDGE_PORT: ${IMAGE_BRIDGE_PORT:-11445}
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1
+    networks: [isolated, model-access]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+  pi:
+    image: qwen-pi-sandbox:1.8.0
+    build: .
+    user: "1000:1000"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 4
+    environment:
+      HOME: /home/node
+      TERM: xterm-256color
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m,mode=1777
+      - /home/node:rw,nosuid,nodev,size=128m,uid=1000,gid=1000,mode=0700
+    volumes:
+      - type: bind
+        source: ${WORKSPACE_DIR:-..}
+        target: /workspace
+    working_dir: /workspace
+    networks: [isolated]
+    depends_on:
+      gateway:
+        condition: service_healthy
+    stdin_open: true
+    tty: true
+networks:
+  isolated:
+    internal: true
+  model-access: {}

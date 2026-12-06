@@ -1,0 +1,208 @@
+import datetime, json, os, pathlib, random, subprocess, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def _resolve(env_key, default_rel):
+    val = os.environ.get(env_key, "").strip()
+    p = pathlib.Path(val) if val else (REPO_ROOT / default_rel)
+    return p if p.is_absolute() else (REPO_ROOT / p).resolve()
+
+
+SD_CLI = _resolve("SD_CLI_BIN", "third_party/stable-diffusion.cpp/build/bin/sd-cli.exe")
+IMAGE_MODELS_DIR = _resolve("IMAGE_MODELS_DIR", "models/image")
+CHROMA_DIR = IMAGE_MODELS_DIR / "chroma"
+QWEN21_DIR = IMAGE_MODELS_DIR / "qwen-image-2.1"
+OUT_DIR = _resolve("IMAGE_OUT_DIR", "outputs/images")
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+START_LLAMA_PS1 = str(REPO_ROOT / "scripts" / "Start-Llama-192K.ps1")
+LLAMA_PORT = int(os.environ.get("LLAMA_PORT", "11441"))
+IMAGE_BRIDGE_PORT = int(os.environ.get("IMAGE_BRIDGE_PORT", "11445"))
+
+GEN_LOCK = threading.Lock()
+
+
+def http_ok(url, timeout=2):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def detect_and_unload_llm():
+    """Stop llama-server 192K while generating an image to free GPU VRAM, then restore it afterward."""
+    if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", START_LLAMA_PS1, "-Stop"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        time.sleep(1.0)
+        return "mtp192k"
+    return None
+
+
+def restore_llm(target):
+    if target == "mtp192k":
+        subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", START_LLAMA_PS1],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=180,
+        )
+
+def round_mult(val, lo, hi, mult, default):
+    try:
+        v = int(val)
+    except Exception:
+        v = default
+    v = max(lo, min(hi, v))
+    return (v // mult) * mult
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        print(f"[image-bridge] {self.address_string()} - {fmt % args}", flush=True)
+
+    def send_json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/health":
+            self.send_json(200, {
+                "ok": True,
+                "sd_cli_ready": SD_CLI.exists(),
+                "default_model": "qwen-image-2.1",
+                "available_models": {
+                    "qwen-image-2.1": (QWEN21_DIR / "qwen-image-2.1-turbo-Q8_0.gguf").exists(),
+                    "chroma": (CHROMA_DIR / "Chroma1-HD-Q6_K.gguf").exists(),
+                },
+            })
+            return
+        self.send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        if self.path != "/generate":
+            self.send_json(404, {"error": "Not found"})
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 256 * 1024:
+            self.send_json(400, {"error": "Invalid body length"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception as e:
+            self.send_json(400, {"error": f"Invalid JSON: {e}"})
+            return
+
+        prompt = str(body.get("prompt", "")).strip()
+        if not prompt:
+            self.send_json(400, {"error": "Missing required 'prompt'"})
+            return
+
+        model_key = str(body.get("model", "qwen-image-2.1")).strip().lower()
+        if model_key not in ("qwen-image-2.1", "chroma"):
+            model_key = "qwen-image-2.1"
+
+        width = round_mult(body.get("width", 1024), 512, 1536, 64, 1024)
+        height = round_mult(body.get("height", 1024), 512, 1536, 64, 1024)
+        seed = int(body.get("seed", -1))
+        if seed < 0:
+            seed = random.randint(1, 2147483647)
+
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        if model_key == "qwen-image-2.1":
+            steps = 8
+            cfg = float(body.get("cfg_scale", 1.0))
+            fname = f"qwen21_{ts}_{seed}.png"
+            out_path = OUT_DIR / fname
+            model_label = "Qwen-Image-2.1-Turbo-Q8_0 + Uncensored Qwen3-VL-8B"
+            cmd = [
+                str(SD_CLI),
+                "--diffusion-model", str(QWEN21_DIR / "qwen-image-2.1-turbo-Q8_0.gguf"),
+                "--vae", str(QWEN21_DIR / "qwen_image_2.1_vae_bf16.safetensors"),
+                "--llm", str(QWEN21_DIR / "Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf"),
+                "--sigmas", "qwen-image-2.1-turbo",
+                "--steps", str(steps),
+                "--cfg-scale", str(cfg),
+                "--sampling-method", "euler",
+                "-W", str(width),
+                "-H", str(height),
+                "-s", str(seed),
+                "--offload-to-cpu",
+                "--diffusion-fa",
+                "--vae-tiling",
+                "-p", prompt,
+                "-o", str(out_path),
+            ]
+        else:
+            neg = str(body.get("negative_prompt", "low quality, blurry, watermark, deformed")).strip()
+            steps = max(8, min(40, int(body.get("steps", 20))))
+            cfg = max(1.0, min(8.0, float(body.get("cfg_scale", 4.0))))
+            fname = f"chroma_{ts}_{seed}.png"
+            out_path = OUT_DIR / fname
+            model_label = "Chroma1-HD-Q6_K (uncensored)"
+            cmd = [
+                str(SD_CLI),
+                "--diffusion-model", str(CHROMA_DIR / "Chroma1-HD-Q6_K.gguf"),
+                "--vae", str(CHROMA_DIR / "ae.safetensors"),
+                "--t5xxl", str(CHROMA_DIR / "t5-v1_1-xxl-encoder-Q4_K_M.gguf"),
+                "--model-args", "chroma_use_dit_mask=false",
+                "--cfg-scale", str(cfg),
+                "--sampling-method", "euler",
+                "--steps", str(steps),
+                "-W", str(width),
+                "-H", str(height),
+                "-s", str(seed),
+                "--clip-on-cpu",
+                "--diffusion-fa",
+                "--vae-tiling",
+                "-p", prompt,
+                "-n", neg,
+                "-o", str(out_path),
+            ]
+
+        with GEN_LOCK:
+            t0 = time.monotonic()
+            prev_llm = detect_and_unload_llm()
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                if proc.returncode != 0 or not out_path.exists():
+                    tail = (proc.stderr or proc.stdout)[-800:]
+                    self.send_json(500, {"error": f"sd-cli failed (code {proc.returncode})", "log": tail})
+                    return
+            finally:
+                restore_llm(prev_llm)
+
+            elapsed = round(time.monotonic() - t0, 2)
+            self.send_json(200, {
+                "ok": True,
+                "model": model_label,
+                "model_key": model_key,
+                "filename": fname,
+                "host_path": str(out_path),
+                "workspace_path": f"/workspace/outputs/images/{fname}",
+                "width": width,
+                "height": height,
+                "steps": steps,
+                "cfg_scale": cfg,
+                "seed": seed,
+                "elapsed_s": elapsed,
+            })
+
+def main():
+    srv = ThreadingHTTPServer(("127.0.0.1", IMAGE_BRIDGE_PORT), Handler)
+    print(f"[image-bridge] Listening on http://127.0.0.1:{IMAGE_BRIDGE_PORT} (default: qwen-image-2.1)", flush=True)
+    srv.serve_forever()
+
+if __name__ == "__main__":
+    main()

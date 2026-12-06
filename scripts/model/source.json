@@ -1,0 +1,33 @@
+{
+  "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+  "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+  "file": {
+    "rfilename": "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+    "blobId": "d388c65c975202c40f587347dd7355d4db605db4",
+    "size": 36007915296,
+    "lfs": {
+      "sha256": "15de1f950864ffa55ab2dcfe1da06addb69cff87e83538afed2165024d329e05",
+      "size": 36007915296,
+      "pointerSize": 136
+    }
+  },
+  "card": {
+    "license": "apache-2.0",
+    "license_link": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE",
+    "base_model": "OpenUncensored/Qwen4-35B-A3B-Uncensored",
+    "base_model_relation": "quantized",
+    "pipeline_tag": "image-text-to-text",
+    "language": [
+      "en"
+    ],
+    "tags": [
+      "uncensored",
+      "abliterated",
+      "qwen4",
+      "moe",
+      "gguf",
+      "llama.cpp"
+    ]
+  },
+  "download_url": "https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF/resolve/81a0b3d826fcfb27cdc3a04ee91df94218a451d7/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+}

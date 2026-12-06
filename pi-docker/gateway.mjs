@@ -1,0 +1,495 @@
+import http from 'node:http';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+
+const LLAMA_PORT = Number(process.env.LLAMA_PORT || 11441);
+const IMAGE_BRIDGE_PORT = Number(process.env.IMAGE_BRIDGE_PORT || 11445);
+const routes = new Map([
+  ['qwen4-mtp:192k', LLAMA_PORT],
+]);
+const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:192k';
+
+const WEB_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const WIKI_UA = 'PiDockerWebTool/1.0 (local-assistant)';
+const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
+const MAX_FETCH_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+async function readJsonBody(req, maxBytes = 64 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      const err = new Error('Payload too large');
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function isBlockedIpv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isBlockedIp(ip) {
+  const clean = ip.replace(/^\[|\]$/g, '').split('%')[0].toLowerCase();
+  const ver = net.isIP(clean);
+  if (ver === 4) return isBlockedIpv4(clean);
+  if (ver === 6) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('::ffff:')) {
+      const v4 = clean.slice(7);
+      if (net.isIP(v4) === 4) return isBlockedIpv4(v4);
+      const hex = v4.split(':');
+      if (hex.length === 2) {
+        const hi = parseInt(hex[0], 16);
+        const lo = parseInt(hex[1], 16);
+        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+          return isBlockedIpv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+        }
+      }
+      return true;
+    }
+    const first = parseInt(clean.split(':')[0] || '0', 16);
+    if (Number.isNaN(first)) return true;
+    if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((first & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    return false;
+  }
+  return true;
+}
+
+async function assertPublicHttpUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    const err = new Error('Invalid URL');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    const err = new Error('Only http and https URLs are allowed');
+    err.statusCode = 403;
+    throw err;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === 'gateway' ||
+    host === 'host.docker.internal' ||
+    host === 'metadata.google.internal' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    const err = new Error('Access to local or internal hosts is blocked');
+    err.statusCode = 403;
+    throw err;
+  }
+  if (net.isIP(host)) {
+    if (isBlockedIp(host)) {
+      const err = new Error('Access to private or loopback IP addresses is blocked');
+      err.statusCode = 403;
+      throw err;
+    }
+    return parsed;
+  }
+  let records;
+  try {
+    records = await dns.lookup(host, { all: true });
+  } catch {
+    const err = new Error(`DNS lookup failed for ${host}`);
+    err.statusCode = 502;
+    throw err;
+  }
+  if (!records.length || records.some((r) => isBlockedIp(r.address))) {
+    const err = new Error('Target host resolves to a private or blocked IP address');
+    err.statusCode = 403;
+    throw err;
+  }
+  return parsed;
+}
+
+async function readResponseBufferLimited(response, maxBytes) {
+  if (!response.body) return Buffer.alloc(0);
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      chunks.push(chunk.subarray(0, chunk.length - (total - maxBytes)));
+      break;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function decodeEntities(str) {
+  return str
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+      const code = parseInt(h, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, d) => {
+      const code = parseInt(d, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    });
+}
+
+function htmlToReadableText(html) {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeEntities(titleMatch[1]).replace(/\s+/g, ' ').trim() : '';
+
+  let text = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|template|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/?(p|div|section|article|main|header|footer|aside|nav|li|ul|ol|tr|table|blockquote|pre|hr|br|h[1-6])[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+
+  text = decodeEntities(text)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t\f\v]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { title, text };
+}
+
+function parseBingRss(xml, limit) {
+  const results = [];
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi;
+  let m;
+  while ((m = itemRe.exec(xml)) !== null && results.length < limit) {
+    const block = m[1];
+    const getTag = (tag) => {
+      const tm = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+      return tm ? decodeEntities(tm[1]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    };
+    const title = getTag('title');
+    const url = getTag('link');
+    const snippet = getTag('description');
+    const pubDate = getTag('pubDate');
+    if (title && url) {
+      results.push({ title, url, snippet, pubDate });
+    }
+  }
+  return results;
+}
+
+async function handleWebSearch(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid JSON' });
+    return;
+  }
+  const query = typeof body.query === 'string' ? body.query.trim() : '';
+  if (!query) {
+    sendJson(res, 400, { error: 'Missing required "query" string' });
+    return;
+  }
+  const limit = Math.max(1, Math.min(10, Number(body.limit) || 5));
+  const lang = typeof body.lang === 'string' && body.lang.trim() ? body.lang.trim() : 'zh-Hant';
+
+  // Primary: Bing RSS
+  try {
+    const bingUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss&setlang=${encodeURIComponent(lang)}`;
+    const r = await fetch(bingUrl, {
+      headers: { 'User-Agent': WEB_UA, 'Accept-Language': `${lang},en;q=0.8` },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) {
+      const xml = await r.text();
+      const results = parseBingRss(xml, limit);
+      if (results.length > 0) {
+        sendJson(res, 200, { query, provider: 'bing-rss', results });
+        return;
+      }
+    }
+  } catch {
+    // Fall through to Wikipedia fallback
+  }
+
+  // Fallback: Wikipedia Search API
+  try {
+    const hasCjk = /[\u4e00-\u9fff]/.test(query);
+    const wikiHost = hasCjk ? 'zh.wikipedia.org' : 'en.wikipedia.org';
+    const wikiUrl = `https://${wikiHost}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=${limit}&format=json`;
+    const r = await fetch(wikiUrl, {
+      headers: { 'User-Agent': WIKI_UA },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const items = data?.query?.search || [];
+      const results = items.map((item) => ({
+        title: item.title,
+        url: `https://${wikiHost}/wiki/${encodeURIComponent(item.title.replace(/ /g, '_'))}`,
+        snippet: decodeEntities(String(item.snippet || '')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(),
+        pubDate: item.timestamp || '',
+      }));
+      sendJson(res, 200, { query, provider: wikiHost, results });
+      return;
+    }
+  } catch {
+    // Both failed
+  }
+
+  sendJson(res, 502, { error: 'Web search providers are currently unavailable' });
+}
+
+async function handleWebFetch(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid JSON' });
+    return;
+  }
+  const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+  if (!rawUrl) {
+    sendJson(res, 400, { error: 'Missing required "url" string' });
+    return;
+  }
+  const maxChars = Math.max(500, Math.min(30000, Number(body.maxChars) || 12000));
+
+  let currentUrl = rawUrl;
+  let response;
+  try {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const parsed = await assertPublicHttpUrl(currentUrl);
+      response = await fetch(parsed.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent': parsed.hostname.endsWith('wikipedia.org') ? WIKI_UA : WEB_UA,
+          'Accept': 'text/html,application/xhtml+xml,application/xml,text/plain,application/json;q=0.9,*/*;q=0.5',
+          'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8',
+        },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) break;
+        currentUrl = new URL(location, parsed).toString();
+        continue;
+      }
+      break;
+    }
+  } catch (err) {
+    sendJson(res, err.statusCode || 502, { error: err.message || 'Failed to fetch URL' });
+    return;
+  }
+
+  if (!response) {
+    sendJson(res, 502, { error: 'No response from target server' });
+    return;
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const isTextLike =
+    contentType === '' ||
+    contentType.includes('text/') ||
+    contentType.includes('json') ||
+    contentType.includes('xml') ||
+    contentType.includes('javascript');
+
+  if (!isTextLike) {
+    sendJson(res, 415, {
+      error: `Unsupported content type: ${contentType}`,
+      finalUrl: currentUrl,
+      status: response.status,
+    });
+    return;
+  }
+
+  let buf;
+  try {
+    buf = await readResponseBufferLimited(response, MAX_FETCH_BYTES);
+  } catch (err) {
+    sendJson(res, 502, { error: `Failed reading response body: ${err.message}` });
+    return;
+  }
+
+  const rawText = buf.toString('utf8');
+  let title = '';
+  let text = rawText;
+  if (contentType.includes('html')) {
+    const extracted = htmlToReadableText(rawText);
+    title = extracted.title;
+    text = extracted.text;
+  } else {
+    text = rawText.trim();
+  }
+
+  const totalChars = text.length;
+  const truncated = totalChars > maxChars;
+  const content = truncated ? text.slice(0, maxChars) : text;
+
+  sendJson(res, 200, {
+    url: rawUrl,
+    finalUrl: currentUrl,
+    status: response.status,
+    contentType,
+    title,
+    content,
+    truncated,
+    totalChars,
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/v1/models') {
+    res
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(
+        JSON.stringify({
+          object: 'list',
+          data: [...routes.keys()].map((id) => ({ id, object: 'model', owned_by: 'local' })),
+        }),
+      );
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/web/search') {
+    await handleWebSearch(req, res);
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/web/fetch') {
+    await handleWebFetch(req, res);
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/image/generate') {
+    try {
+      const body = await readJsonBody(req, 256 * 1024);
+      const data = Buffer.from(JSON.stringify(body));
+      const upstream = http.request(
+        {
+          hostname: 'host.docker.internal',
+          port: IMAGE_BRIDGE_PORT,
+          path: '/generate',
+          method: 'POST',
+          headers: {
+            Host: `127.0.0.1:${IMAGE_BRIDGE_PORT}`,
+            'Content-Type': 'application/json',
+            'Content-Length': data.length,
+          },
+        },
+        (response) => {
+          res.writeHead(response.statusCode, {
+            'Content-Type': response.headers['content-type'] || 'application/json',
+          });
+          response.pipe(res);
+        },
+      );
+      upstream.setTimeout(360000, () => upstream.destroy(new Error('timeout')));
+      upstream.on('error', () => {
+        if (!res.headersSent) sendJson(res, 502, { error: 'Local image generation service (port 11445) unavailable' });
+      });
+      res.on('close', () => upstream.destroy());
+      upstream.end(data);
+    } catch (err) {
+      if (!res.headersSent) sendJson(res, err.statusCode || 400, { error: err.message || 'Invalid JSON' });
+    }
+    return;
+  }
+  if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+    res.writeHead(403).end('Endpoint not allowed');
+    return;
+  }
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_REQUEST_BYTES) {
+        sendJson(res, 413, { error: { message: `Request body exceeded gateway limit (${MAX_REQUEST_BYTES} bytes)` } });
+        return;
+      }
+      chunks.push(chunk);
+    }
+    const body = JSON.parse(Buffer.concat(chunks));
+    if (!routes.has(body.model)) {
+      res.writeHead(403).end('Model not allowed');
+      return;
+    }
+    if (body.model !== activeModel) {
+      res.writeHead(409, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          error: {
+            message:
+              'Use the Windows Pi Docker launcher to switch the active model first; this prevents loading both engines into GPU memory.',
+          },
+        }),
+      );
+      return;
+    }
+    const data = Buffer.from(JSON.stringify(body));
+    const upstream = http.request(
+      {
+        hostname: 'host.docker.internal',
+        port: routes.get(body.model),
+        path: '/v1/chat/completions',
+        method: 'POST',
+        headers: {
+          Host: '127.0.0.1:' + routes.get(body.model),
+          'Content-Type': 'application/json',
+          'Content-Length': data.length,
+        },
+      },
+      (response) => {
+        res.writeHead(response.statusCode, {
+          'Content-Type': response.headers['content-type'] || 'application/json',
+        });
+        response.pipe(res);
+      },
+    );
+    upstream.setTimeout(1800000, () => upstream.destroy(new Error('timeout')));
+    upstream.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end('Model service unavailable');
+    });
+    res.on('close', () => upstream.destroy());
+    upstream.end(data);
+  } catch {
+    if (!res.headersSent) res.writeHead(400);
+    res.end('Invalid request');
+  }
+});
+
+server.listen(8080, '0.0.0.0');

@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!gateway.mjs
+!entrypoint.sh
+!models.json
+!settings.json
+!web-tools.mjs
