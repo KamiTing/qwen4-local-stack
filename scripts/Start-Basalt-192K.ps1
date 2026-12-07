@@ -91,18 +91,21 @@ if (-not $alreadyHealthy) {
             port = $port
         }
         engine  = @{
-            kv                    = 'int8'
-            'max-context'         = $ctxSize
-            'pool-workers'        = $poolWorkers
-            'resident-budget-gib' = $residentBudget
-            drafter               = $drafter
+            kv                       = 'int8'
+            'max-context'            = $ctxSize
+            'pool-workers'           = $poolWorkers
+            'resident-budget-gib'    = $residentBudget
+            'ram-reserve-mib'        = 1024
+            'conversation-cache-mib' = 512
+            drafter                  = $drafter
         }
         models  = @(
             @{
-                model         = $modelPack
-                alias         = 'qwen4-mtp:192k'
-                vision        = 'dynamic'
-                'max-running' = 1
+                model            = $modelPack
+                alias            = 'qwen4-mtp:192k'
+                vision           = 'dynamic'
+                'max-running'    = 1
+                'fit-max-tokens' = $true
             }
         )
     }
