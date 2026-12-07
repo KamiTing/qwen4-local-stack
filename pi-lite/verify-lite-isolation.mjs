@@ -65,13 +65,13 @@ results.push(await check('web_search_works', async () => {
   return `returned ${d.results.length} results via ${d.provider || 'gateway'}`;
 }));
 
-// 6. Model chat/completions via Basalt 192K MTP MUST work
-results.push(await check('basalt_192k_model', async () => {
+// 6. Model chat/completions via Basalt 128K MTP MUST work
+results.push(await check('basalt_128k_model', async () => {
   const r = await fetch('http://127.0.0.1:8080/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'qwen4-mtp:192k',
+      model: 'qwen4-mtp:128k',
       messages: [{ role: 'user', content: 'Reply with OK only.' }],
       max_tokens: 32,
       temperature: 0,

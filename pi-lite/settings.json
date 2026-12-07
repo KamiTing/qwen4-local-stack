@@ -1,6 +1,6 @@
 {
   "defaultProvider": "llamacpp",
-  "defaultModel": "qwen4-mtp:192k",
+  "defaultModel": "qwen4-mtp:128k",
   "defaultThinkingLevel": "high",
   "compaction": {
     "enabled": true,

@@ -39,12 +39,12 @@ $poolWorkers    = if ($env:BASALT_POOL_WORKERS) { [int]$env:BASALT_POOL_WORKERS 
 
 $logDir  = Join-Path $repoRoot 'logs'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-$pidFile = Join-Path $logDir 'basalt-192k.pid'
-$cfgFile = Join-Path $logDir 'basalt-192k.runtime.json'
-$outLog  = Join-Path $logDir 'basalt-192k.out.log'
-$errLog  = Join-Path $logDir 'basalt-192k.err.log'
+$pidFile = Join-Path $logDir 'basalt-128k.pid'
+$cfgFile = Join-Path $logDir 'basalt-128k.runtime.json'
+$outLog  = Join-Path $logDir 'basalt-128k.out.log'
+$errLog  = Join-Path $logDir 'basalt-128k.err.log'
 
-function Stop-Basalt192K {
+function Stop-Basalt128K {
     if (Test-Path $pidFile) {
         $pidVal = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
         if ($pidVal -match '^\d+$') {
@@ -65,15 +65,15 @@ function Stop-Basalt192K {
 }
 
 if ($Stop) {
-    Stop-Basalt192K
-    Write-Host 'Stopped Basalt 192K.'
+    Stop-Basalt128K
+    Write-Host 'Stopped Basalt 128K.'
     exit 0
 }
 
 $alreadyHealthy = $false
 try {
     $m = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 2
-    if ($m.data | Where-Object id -eq 'qwen4-mtp:192k') { $alreadyHealthy = $true }
+    if ($m.data | Where-Object id -eq 'qwen4-mtp:128k') { $alreadyHealthy = $true }
 } catch {}
 
 if (-not $alreadyHealthy) {
@@ -81,7 +81,7 @@ if (-not $alreadyHealthy) {
     if (-not (Test-Path $modelPack)) { throw "Basalt pack not found at $modelPack. Download aurel92/Qwen4-35B-A3B-Uncensored-Basalt first." }
     if (-not (Test-Path (Join-Path $basaltPy 'python.exe'))) { throw "Python 3.12+ venv not found at $basaltPy. See README.md." }
 
-    Stop-Basalt192K
+    Stop-Basalt128K
     Start-Sleep -Seconds 1
 
     $cfgObj = @{
@@ -103,7 +103,7 @@ if (-not $alreadyHealthy) {
         models  = @(
             @{
                 model            = $modelPack
-                alias            = 'qwen4-mtp:192k'
+                alias            = 'qwen4-mtp:128k'
                 vision           = 'dynamic'
                 'max-running'    = 1
                 'fit-max-tokens' = $true
@@ -121,17 +121,17 @@ if (-not $alreadyHealthy) {
     $ready = $false
     for ($i = 0; $i -lt 120; $i++) {
         Start-Sleep -Milliseconds 500
-        if ($p.HasExited) { throw "Basalt 192K exited early with code $($p.ExitCode). Check $errLog" }
+        if ($p.HasExited) { throw "Basalt 128K exited early with code $($p.ExitCode). Check $errLog" }
         try {
             $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/v1/models" -TimeoutSec 2
             if ($r.StatusCode -eq 200) { $ready = $true; break }
         } catch {}
     }
-    if (-not $ready) { throw 'Basalt 192K startup timed out.' }
+    if (-not $ready) { throw 'Basalt 128K startup timed out.' }
 }
 
 $models = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 5
-if (-not ($models.data | Where-Object id -eq 'qwen4-mtp:192k')) {
-    throw 'Expected qwen4-mtp:192k model unavailable.'
+if (-not ($models.data | Where-Object id -eq 'qwen4-mtp:128k')) {
+    throw 'Expected qwen4-mtp:128k model unavailable.'
 }
-Write-Host "Basalt 192K ($drafter) ready on http://127.0.0.1:$port (alias: qwen4-mtp:192k)"
+Write-Host "Basalt 128K ($drafter) ready on http://127.0.0.1:$port (alias: qwen4-mtp:128k)"

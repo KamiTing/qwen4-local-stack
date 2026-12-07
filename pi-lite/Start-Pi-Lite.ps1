@@ -26,12 +26,12 @@ if (-not [System.IO.Path]::IsPathRooted($workspaceDir)) {
     $workspaceDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot $workspaceDir))
 }
 
-# Start 192K backend (Basalt NVFP4 for Blackwell, or llama.cpp MTP fallback)
+# Start 128K backend (Basalt NVFP4 for Blackwell, or llama.cpp MTP fallback)
 $backend = if ($env:QWEN4_BACKEND) { $env:QWEN4_BACKEND.ToLower() } else { 'basalt' }
 if ($backend -eq 'basalt') {
-    & (Join-Path $repoRoot 'scripts\Start-Basalt-192K.ps1')
+    & (Join-Path $repoRoot 'scripts\Start-Basalt-128K.ps1')
 } else {
-    & (Join-Path $repoRoot 'scripts\Start-Llama-192K.ps1')
+    & (Join-Path $repoRoot 'scripts\Start-Llama-128K.ps1')
 }
 
 # Auto-start local image generation bridge in background (windowless) if present

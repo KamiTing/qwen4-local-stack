@@ -1,9 +1,9 @@
-# Qwen4-35B-A3B MTP 192K + Pi Docker 隔離沙盒
+# Qwen4-35B-A3B MTP 128K + Pi Docker 隔離沙盒
 
-一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 192K** 推論與代理環境，支援雙後端切換：
+一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 128K** 推論與代理環境，支援雙後端切換：
 
-- **推薦主力（RTX 50 系列 Blackwell）：Basalt 192K + MTP（NVFP4）**：支援 **196,608 tokens（192K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`120–129 tok/s`**（比 `llama.cpp` 快近 3 倍）。
-- **相容後端（RTX 30/40 系列）：自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 192K `q8_0` KV、Flash Attention、MTP Draft 加速（繁中 `thinking high` 約 `44 tok/s`）與視覺輸入（`mmproj`）。
+- **推薦主力（RTX 50 系列 Blackwell）：Basalt 128K + MTP（NVFP4）**：支援 **131,072 tokens（128K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`120–129 tok/s`**（比 `llama.cpp` 快近 3 倍）。
+- **相容後端（RTX 30/40 系列）：自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 128K `q8_0` KV、Flash Attention、MTP Draft 加速（繁中 `thinking high` 約 `44 tok/s`）與視覺輸入（`mmproj`）。
 - **Pi Lite 輕量安全沙盒（免 Docker、WSL2 + `bwrap`）**：不需安裝 Docker Desktop；透過 `bwrap --unshare-net` 完全斷直連外網、根目錄唯讀、隱藏宿主管個人目錄，並經由 Unix Socket 橋接 `gateway-unix.mjs` 提供受控模型轉發與防 SSRF 的 `web_search` / `web_fetch` 上網工具，0.5 秒啟動且大幅節省 RAM。
 
 > 本倉庫不含任何大型權重檔（`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
@@ -40,7 +40,7 @@ copy .env.example .env
 
 ---
 
-### 步驟 2A（推薦：RTX 50 系列 Blackwell）：安裝 Basalt 192K + MTP（免編譯）
+### 步驟 2A（推薦：RTX 50 系列 Blackwell）：安裝 Basalt 128K + MTP（免編譯）
 
 需求：NVIDIA RTX 50 系列（`sm_120`）、CUDA 13 驅動與工具包、32 GB+ 系統 RAM。
 
@@ -56,8 +56,8 @@ copy .env.example .env
    ```
 4. 確認 `.env` 為 `QWEN4_BACKEND=basalt`、`QWEN4_CTX_SIZE=131072`、`BASALT_DRAFTER=mtp`、`BASALT_RESIDENT_BUDGET_GIB=9`（12 GB VRAM＋32 GB RAM 實測黃金設定：`checkpoint-pool-mib: 256`、`ram-reserve-mib: 256`、`conversation-cache-mib: 0`，繁中 `thinking high` 達 **`127–133 tok/s`**、114K 滿載＋1080p 讀圖 **`107.8 tok/s`**、常態剩 `8 GB` RAM），單獨啟停指令：
    ```powershell
-   .\scripts\Start-Basalt-192K.ps1          # 啟動
-   .\scripts\Start-Basalt-192K.ps1 -Stop    # 停止
+   .\scripts\Start-Basalt-128K.ps1          # 啟動
+   .\scripts\Start-Basalt-128K.ps1 -Stop    # 停止
    ```
    完成後可直接跳到 **步驟 5** 啟動 Pi Docker！
 
@@ -88,7 +88,7 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
 
 ---
 
-### 步驟 4：建置 MTP 192K Draft 模型（Q4_K_M）
+### 步驟 4：建置 MTP 128K Draft 模型（Q4_K_M）
 
 1. 從 Hugging Face 分片僅下載 MTP 所需張量（約數 GB，不需下載完整 70GB BF16）：
    ```powershell
@@ -119,7 +119,7 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
    wsl -d Ubuntu -- bash ./pi-lite/setup-wsl-runtime.sh
    ```
    *(若尚未安裝 `bubblewrap`，請先在 WSL 執行 `sudo apt install -y bubblewrap`。建議於 `%USERPROFILE%\.wslconfig` 設 `memory=1536MB` 節省系統 RAM 給 Basalt。)*
-2. 啟動 192K 模型伺服器並進入 Pi Lite：
+2. 啟動 128K 模型伺服器並進入 Pi Lite：
    ```powershell
    .\Start-Pi.cmd
    ```
@@ -127,7 +127,7 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
    ```powershell
    .\Start-Pi.cmd -Verify
    ```
-   預期輸出 `ALL_LITE_SANDBOX_CHECKS_PASSED`（確認直連外網阻斷、`/mnt/c/Users` 不可見、`/usr` 唯讀、SSRF 阻斷 403、`web_search` 正常、Basalt 192K 回覆正常）。
+   預期輸出 `ALL_LITE_SANDBOX_CHECKS_PASSED`（確認直連外網阻斷、`/mnt/c/Users` 不可見、`/usr` 唯讀、SSRF 阻斷 403、`web_search` 正常、Basalt 128K 回覆正常）。
 
 ---
 
@@ -162,14 +162,14 @@ python .\scripts\image\download_chroma.py --out .\models\image\chroma
 │   ├── Dockerfile / .dockerignore  # Pi 1.8.0 + python3 + curl 隔離映像
 │   ├── compose.yaml                # gateway + internal 隔離網路 + pi 容器
 │   ├── entrypoint.sh               # Pi 啟動腳本（載入受控 web-tools.mjs）
-│   ├── gateway.mjs                 # 192K 模型代理 + 防 SSRF 上網代理 + 生圖轉發
+│   ├── gateway.mjs                 # 128K 模型代理 + 防 SSRF 上網代理 + 生圖轉發
 │   ├── web-tools.mjs               # Pi 擴充工具（web_search / web_fetch / 生圖）
-│   ├── models.json / settings.json # 192K 模型與自動壓縮設定
+│   ├── models.json / settings.json # 128K 模型與自動壓縮設定
 │   ├── Start-Pi-Docker.ps1         # 整合啟動腳本
 │   └── verify-isolation.mjs        # 隔離與安全自動化驗證
 └── scripts/
     ├── build-llama-cpp.cmd         # 自動 clone + patch + 編譯 llama.cpp
-    ├── Start-Llama-192K.ps1        # 啟停 llama-server MTP 192K
+    ├── Start-Llama-128K.ps1        # 啟停 llama-server MTP 128K
     ├── model/
     │   ├── source.json             # 主模型 HF 來源與 SHA-256
     │   └── download_qwen4.py       # 斷點續傳下載主模型與 mmproj

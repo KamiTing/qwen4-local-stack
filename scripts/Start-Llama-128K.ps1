@@ -32,7 +32,7 @@ $mmprojGguf = Resolve-RepoPath $env:QWEN4_MMPROJ_GGUF './models/mmproj-Qwen4-35B
 $draftGguf  = Resolve-RepoPath $env:QWEN4_MTP_DRAFT_GGUF './models/Qwen4-35B-A3B-Uncensored-MTP-Q4_K_M.gguf'
 
 $port       = if ($env:LLAMA_PORT) { $env:LLAMA_PORT } else { '11441' }
-$ctxSize    = if ($env:QWEN4_CTX_SIZE) { $env:QWEN4_CTX_SIZE } else { '196608' }
+$ctxSize    = if ($env:QWEN4_CTX_SIZE) { $env:QWEN4_CTX_SIZE } else { '131072' }
 $ngl        = if ($env:QWEN4_N_GPU_LAYERS) { $env:QWEN4_N_GPU_LAYERS } else { '99' }
 $ngld       = if ($env:QWEN4_N_GPU_LAYERS_DRAFT) { $env:QWEN4_N_GPU_LAYERS_DRAFT } else { '99' }
 $nCpuMoe    = if ($env:QWEN4_N_CPU_MOE) { $env:QWEN4_N_CPU_MOE } else { '32' }
@@ -41,11 +41,11 @@ $kvType     = if ($env:QWEN4_KV_CACHE_TYPE) { $env:QWEN4_KV_CACHE_TYPE } else { 
 
 $logDir     = Join-Path $repoRoot 'logs'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-$pidFile    = Join-Path $logDir 'llama-192k.pid'
-$outLog     = Join-Path $logDir 'llama-192k.out.log'
-$errLog     = Join-Path $logDir 'llama-192k.err.log'
+$pidFile    = Join-Path $logDir 'llama-128k.pid'
+$outLog     = Join-Path $logDir 'llama-128k.out.log'
+$errLog     = Join-Path $logDir 'llama-128k.err.log'
 
-function Stop-Llama192K {
+function Stop-Llama128K {
     if (Test-Path $pidFile) {
         $pidVal = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
         if ($pidVal -match '^\d+$') {
@@ -58,13 +58,13 @@ function Stop-Llama192K {
         Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
     }
     Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like "*--port $port*" -or $_.CommandLine -like '*qwen4-mtp:192k*' } |
+        Where-Object { $_.CommandLine -like "*--port $port*" -or $_.CommandLine -like '*qwen4-mtp:128k*' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
 if ($Stop) {
-    Stop-Llama192K
-    Write-Host "Stopped llama-server 192K (port $port)."
+    Stop-Llama128K
+    Write-Host "Stopped llama-server 128K (port $port)."
     exit 0
 }
 
@@ -79,7 +79,7 @@ if (-not $alreadyHealthy) {
     if (-not (Test-Path $modelGguf)) { throw "Main model GGUF not found at: $modelGguf (download with scripts\model\download_qwen4.py)" }
     if (-not (Test-Path $draftGguf)) { throw "MTP draft GGUF not found at: $draftGguf (build with scripts\mtp\fetch_mtp.py & build_mtp_gguf.py)" }
 
-    Stop-Llama192K
+    Stop-Llama128K
     $env:QWEN4_LOOP_K = $loopK
 
     $argsList = @(
@@ -97,7 +97,7 @@ if (-not $alreadyHealthy) {
         '--host', '127.0.0.1',
         '--port', $port,
         '-np', '1',
-        '--alias', 'qwen4-mtp:192k',
+        '--alias', 'qwen4-mtp:128k',
         '--jinja'
     )
     if (Test-Path $mmprojGguf) {
@@ -123,7 +123,7 @@ if (-not $alreadyHealthy) {
 }
 
 $models = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 5
-if (-not ($models.data | Where-Object id -eq 'qwen4-mtp:192k')) {
-    throw "Expected qwen4-mtp:192k on port $port but it is unavailable."
+if (-not ($models.data | Where-Object id -eq 'qwen4-mtp:128k')) {
+    throw "Expected qwen4-mtp:128k on port $port but it is unavailable."
 }
-Write-Host "Qwen4 MTP 192K ready on http://127.0.0.1:$port (ctx=$ctxSize, loop_k=$loopK)."
+Write-Host "Qwen4 MTP 128K ready on http://127.0.0.1:$port (ctx=$ctxSize, loop_k=$loopK)."

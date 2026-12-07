@@ -12,9 +12,9 @@ const WORKSPACE_ROOT = path.resolve(process.env.WORKSPACE_HOST || '/mnt/c/Qwen')
 const routes = new Map([
   ['qwen4-pi:64k', 11434],
   ['qwen4-pi:128k', 11434],
-  ['qwen4-mtp:192k', 11441],
+  ['qwen4-mtp:128k', 11441],
 ]);
-const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:192k';
+const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:128k';
 
 const WEB_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const WIKI_UA = 'PiDockerWebTool/1.0 (local-assistant)';

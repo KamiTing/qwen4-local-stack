@@ -2,7 +2,7 @@
 
 本倉庫不包含大型上游原始碼或編譯產物，而是以固定 commit 與 patch 的方式供使用者重現建置：
 
-1. **llama.cpp（必要，提供 Qwen4 MTP 192K + Loop 推論）**
+1. **llama.cpp（必要，提供 Qwen4 MTP 128K + Loop 推論）**
    - Upstream: `https://github.com/ggml-org/llama.cpp.git`
    - Base Commit: `2ed8d09`
    - Patch: `patches/llama-cpp-qwen4-loop.patch`

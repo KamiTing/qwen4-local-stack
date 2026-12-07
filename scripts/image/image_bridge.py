@@ -16,8 +16,8 @@ CHROMA_DIR = IMAGE_MODELS_DIR / "chroma"
 QWEN21_DIR = IMAGE_MODELS_DIR / "qwen-image-2.1"
 OUT_DIR = _resolve("IMAGE_OUT_DIR", "outputs/images")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-START_BASALT_PS1 = str(REPO_ROOT / "scripts" / "Start-Basalt-192K.ps1")
-START_LLAMA_PS1 = str(REPO_ROOT / "scripts" / "Start-Llama-192K.ps1")
+START_BASALT_PS1 = str(REPO_ROOT / "scripts" / "Start-Basalt-128K.ps1")
+START_LLAMA_PS1 = str(REPO_ROOT / "scripts" / "Start-Llama-128K.ps1")
 BACKEND = os.environ.get("QWEN4_BACKEND", "basalt").strip().lower()
 LLAMA_PORT = int(os.environ.get("LLAMA_PORT", "11441"))
 IMAGE_BRIDGE_PORT = int(os.environ.get("IMAGE_BRIDGE_PORT", "11445"))
