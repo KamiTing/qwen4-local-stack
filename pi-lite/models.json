@@ -10,20 +10,43 @@
           ],
           "name": "Qwen4 OpenUncensored Basalt MTP 192K",
           "thinkingLevelMap": {
-            "minimal": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
             "high": "high",
-            "medium": null,
-            "low": null
+            "xhigh": "xhigh"
           },
           "contextWindow": 196608,
           "samplingParamsByThinkingLevel": {
             "off": {
+              "temperature": 0.7,
+              "top_p": 0.8,
               "reasoning_effort": "none"
+            },
+            "minimal": {
+              "temperature": 0.8,
+              "top_p": 0.9,
+              "reasoning_effort": "low"
+            },
+            "low": {
+              "temperature": 0.8,
+              "top_p": 0.9,
+              "reasoning_effort": "low"
+            },
+            "medium": {
+              "temperature": 0.9,
+              "top_p": 0.95,
+              "reasoning_effort": "medium"
             },
             "high": {
               "temperature": 1.0,
-              "reasoning_effort": "high",
-              "top_p": 0.95
+              "top_p": 0.95,
+              "reasoning_effort": "high"
+            },
+            "xhigh": {
+              "temperature": 1.0,
+              "top_p": 0.95,
+              "reasoning_effort": "xhigh"
             }
           },
           "reasoning": true,
