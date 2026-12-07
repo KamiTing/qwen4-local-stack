@@ -32,9 +32,9 @@ $basaltPy  = Resolve-RepoPath $env:BASALT_PY312_SCRIPTS './third_party/basalt/.v
 $modelPack = Resolve-RepoPath $env:BASALT_MODEL './models/Qwen4-35B-A3B-Uncensored-NVFP4.basalt'
 
 $port           = if ($env:LLAMA_PORT) { [int]$env:LLAMA_PORT } else { 11441 }
-$ctxSize        = if ($env:QWEN4_CTX_SIZE) { [int]$env:QWEN4_CTX_SIZE } else { 196608 }
+$ctxSize        = if ($env:QWEN4_CTX_SIZE) { [int]$env:QWEN4_CTX_SIZE } else { 131072 }
 $drafter        = if ($env:BASALT_DRAFTER) { $env:BASALT_DRAFTER } else { 'mtp' }
-$residentBudget = if ($env:BASALT_RESIDENT_BUDGET_GIB) { [int]$env:BASALT_RESIDENT_BUDGET_GIB } else { 10 }
+$residentBudget = if ($env:BASALT_RESIDENT_BUDGET_GIB) { [int]$env:BASALT_RESIDENT_BUDGET_GIB } else { 9 }
 $poolWorkers    = if ($env:BASALT_POOL_WORKERS) { [int]$env:BASALT_POOL_WORKERS } else { 8 }
 
 $logDir  = Join-Path $repoRoot 'logs'
@@ -95,8 +95,9 @@ if (-not $alreadyHealthy) {
             'max-context'            = $ctxSize
             'pool-workers'           = $poolWorkers
             'resident-budget-gib'    = $residentBudget
-            'ram-reserve-mib'        = 1024
-            'conversation-cache-mib' = 512
+            'ram-reserve-mib'        = 256
+            'conversation-cache-mib' = 0
+            'checkpoint-pool-mib'    = 256
             drafter                  = $drafter
         }
         models  = @(

@@ -16,7 +16,7 @@
             "high": "high",
             "xhigh": "xhigh"
           },
-          "contextWindow": 196608,
+          "contextWindow": 131072,
           "samplingParamsByThinkingLevel": {
             "off": {
               "temperature": 0.7,

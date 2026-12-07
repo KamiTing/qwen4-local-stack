@@ -54,7 +54,7 @@ copy .env.example .env
    ```powershell
    hf download aurel92/Qwen4-35B-A3B-Uncensored-Basalt Qwen4-35B-A3B-Uncensored-NVFP4.basalt --local-dir .\models
    ```
-4. 確認 `.env` 為 `QWEN4_BACKEND=basalt`、`BASALT_DRAFTER=mtp`、`BASALT_RESIDENT_BUDGET_GIB=10`（12 GB VRAM＋32 GB RAM 實測 0 專家落 SSD、留約 4 GB 空閒 RAM、繁中 `thinking high` 達 `120–129 tok/s`），單獨啟停指令：
+4. 確認 `.env` 為 `QWEN4_BACKEND=basalt`、`QWEN4_CTX_SIZE=131072`、`BASALT_DRAFTER=mtp`、`BASALT_RESIDENT_BUDGET_GIB=9`（12 GB VRAM＋32 GB RAM 實測黃金設定：`checkpoint-pool-mib: 256`、`ram-reserve-mib: 256`、`conversation-cache-mib: 0`，繁中 `thinking high` 達 **`127–133 tok/s`**、114K 滿載＋1080p 讀圖 **`107.8 tok/s`**、常態剩 `8 GB` RAM），單獨啟停指令：
    ```powershell
    .\scripts\Start-Basalt-192K.ps1          # 啟動
    .\scripts\Start-Basalt-192K.ps1 -Stop    # 停止
