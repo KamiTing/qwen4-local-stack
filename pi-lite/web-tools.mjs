@@ -252,4 +252,62 @@ export default function webToolsExtension(pi) {
       };
     },
   });
+
+  pi.registerTool({
+    name: "git_clone",
+    label: "Git Clone Repo",
+    description:
+      "Clone a public https:// Git repository (e.g. GitHub, Hugging Face, GitLab) into /workspace via the sandbox gateway.",
+    promptSnippet: "Clone a public https:// git repository into /workspace",
+    promptGuidelines: [
+      "Use git_clone whenever the user asks to download or clone a Git repository; direct `git clone` in bash cannot access the internet because network is blocked inside the sandbox.",
+      "Always pass a public https:// repository URL and an optional relative dest inside /workspace (default: repos/<repo-name>).",
+    ],
+    parameters: Type.Object({
+      url: Type.String({ description: "Public https:// Git repository URL (e.g. https://github.com/owner/repo)" }),
+      dest: Type.Optional(
+        Type.String({ description: "Relative destination path inside /workspace (default: repos/<repo-name>)" }),
+      ),
+      branch: Type.Optional(Type.String({ description: "Optional branch or tag name to clone" })),
+      depth: Type.Optional(
+        Type.Number({
+          description: "Shallow clone depth (default: 1; set 0 for full git history)",
+          minimum: 0,
+          maximum: 1000,
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, signal, onUpdate) {
+      const url = String(params.url || "").trim();
+      if (!url) {
+        return {
+          content: [{ type: "text", text: "Error: url must not be empty." }],
+          details: { error: "empty_url" },
+        };
+      }
+      onUpdate?.({
+        content: [{ type: "text", text: `Cloning repository: ${url}` }],
+        details: { status: "cloning", url },
+      });
+
+      const payload = { url };
+      if (params.dest !== undefined) payload.dest = params.dest;
+      if (params.branch !== undefined) payload.branch = params.branch;
+      if (params.depth !== undefined) payload.depth = params.depth;
+
+      const data = await postGateway("/git/clone", payload, signal);
+      const summary = [
+        `Repository cloned successfully!`,
+        `URL: ${data.url}`,
+        `Workspace Path: ${data.workspace_path}`,
+        `Commit: ${data.commit || "unknown"}`,
+        `Top-level entries: ${(data.files || []).join(", ") || "(empty)"}`,
+      ].join("\n");
+
+      return {
+        content: [{ type: "text", text: summary }],
+        details: data,
+      };
+    },
+  });
 }

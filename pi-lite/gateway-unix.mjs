@@ -1,7 +1,13 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import http from 'node:http';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+
+const execFileAsync = promisify(execFile);
+const WORKSPACE_ROOT = path.resolve(process.env.WORKSPACE_HOST || '/mnt/c/Qwen');
 
 const routes = new Map([
   ['qwen4-pi:64k', 11434],
@@ -393,6 +399,63 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && req.url === '/web/fetch') {
     await handleWebFetch(req, res);
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/git/clone') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const rawUrl = String(body.url || '').trim();
+      const parsed = await assertPublicHttpUrl(rawUrl);
+      if (parsed.protocol !== 'https:') {
+        sendJson(res, 403, { error: 'Only https:// git repositories are allowed' });
+        return;
+      }
+      const repoName = path.basename(parsed.pathname.replace(/\/+$/, ''), '.git') || 'repo';
+      const relDest = String(body.dest || `repos/${repoName}`).trim().replace(/^\/+/, '');
+      if (!relDest || relDest.includes('\0') || relDest.startsWith('..')) {
+        sendJson(res, 403, { error: 'Invalid destination path' });
+        return;
+      }
+      const targetAbs = path.resolve(WORKSPACE_ROOT, relDest);
+      const relCheck = path.relative(WORKSPACE_ROOT, targetAbs);
+      if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+        sendJson(res, 403, { error: 'Destination escapes /workspace' });
+        return;
+      }
+      if (fs.existsSync(targetAbs)) {
+        sendJson(res, 409, { error: `Destination already exists: /workspace/${relCheck.replace(/\\/g, '/')}` });
+        return;
+      }
+      fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
+      const args = ['-c', 'core.hooksPath=/dev/null', 'clone', '--single-branch'];
+      const depth = body.depth === undefined ? 1 : Number(body.depth);
+      if (Number.isInteger(depth) && depth > 0) args.push('--depth', String(depth));
+      const branch = String(body.branch || '').trim();
+      if (branch) {
+        if (!/^[A-Za-z0-9._/\-]+$/.test(branch)) {
+          sendJson(res, 400, { error: 'Invalid branch name' });
+          return;
+        }
+        args.push('--branch', branch);
+      }
+      args.push('--', parsed.toString(), targetAbs);
+      await execFileAsync('git', args, { timeout: 300000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      let commit = '';
+      try {
+        const { stdout } = await execFileAsync('git', ['-C', targetAbs, 'rev-parse', '--short', 'HEAD'], { timeout: 10000 });
+        commit = stdout.trim();
+      } catch {}
+      const files = fs.readdirSync(targetAbs).filter((f) => f !== '.git').slice(0, 40);
+      sendJson(res, 200, {
+        ok: true,
+        url: parsed.toString(),
+        workspace_path: `/workspace/${relCheck.replace(/\\/g, '/')}`,
+        commit,
+        files,
+      });
+    } catch (err) {
+      sendJson(res, err.statusCode || 500, { error: err.stderr || err.message || 'git clone failed' });
+    }
     return;
   }
   if (req.method === 'POST' && req.url === '/image/generate') {

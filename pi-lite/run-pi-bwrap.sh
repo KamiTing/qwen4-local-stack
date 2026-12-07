@@ -15,17 +15,20 @@ cp -f "$LITE_DIR/models.json" "$STATE_DIR/agent/models.json"
 cp -f "$LITE_DIR/settings.json" "$STATE_DIR/agent/settings.json"
 cp -f "$LITE_DIR/web-tools.mjs" "$STATE_DIR/agent/extensions/web-tools.mjs"
 
-# Start WSL->Windows 127.0.0.1:11441 interop bridge (keeps Basalt bound strictly to Windows loopback)
+# Start WSL->Windows interop bridges for Basalt (11441) and local image bridge (11445)
 WIN_PORT=11441 "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-w2w-$$.log 2>&1 &
 W2W_PID=$!
+WIN_PORT=11445 "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-img-$$.log 2>&1 &
+IMG_PID=$!
 
-# Start gateway-unix.mjs outside sandbox (has internet + localhost Basalt access)
+# Start gateway-unix.mjs outside sandbox (has internet + localhost Basalt & image bridge access)
 UPSTREAM_HOST="${UPSTREAM_HOST:-127.0.0.1}" \
 ACTIVE_MODEL="${ACTIVE_MODEL:-qwen4-mtp:192k}" \
+WORKSPACE_HOST="$WORKSPACE_HOST" \
 PI_GW_SOCK="$SOCK_PATH" \
   "$NODE_BIN" "$LITE_DIR/gateway-unix.mjs" >/tmp/pi-lite-gw-$$.log 2>&1 &
 GW_PID=$!
-trap 'kill "$GW_PID" "$W2W_PID" 2>/dev/null || true; rm -f "$SOCK_PATH" /tmp/pi-lite-gw-$$.log /tmp/pi-lite-w2w-$$.log' EXIT
+trap 'kill "$GW_PID" "$W2W_PID" "$IMG_PID" 2>/dev/null || true; rm -f "$SOCK_PATH" /tmp/pi-lite-gw-$$.log /tmp/pi-lite-w2w-$$.log /tmp/pi-lite-img-$$.log' EXIT
 
 for _ in $(seq 1 40); do
   [ -S "$SOCK_PATH" ] && break
@@ -48,7 +51,7 @@ if [ "${1:-}" = "--verify" ]; then
   INNER_CMD+='  /opt/node/bin/node /opt/pi-lite/verify-lite-isolation.mjs'
 else
   INNER_CMD+='  mkdir -p /workspace/.pi-lite/sessions
-  exec /opt/pi/bin/pi --agent-dir /home/sandbox/.pi/agent --provider llamacpp --model qwen4-mtp:192k --thinking high --offline --no-extensions -e /opt/pi-lite/web-tools.mjs --no-mcp --no-skills --no-context-files --session-dir /workspace/.pi-lite/sessions --append-system-prompt "The only host workspace mounted here is /workspace. Host paths outside /workspace are unavailable. Direct bash network access is blocked, so use web_search and web_fetch when you need online information." "$@"'
+  exec /opt/pi/bin/pi --agent-dir /home/sandbox/.pi/agent --provider llamacpp --model qwen4-mtp:192k --thinking high --offline --no-extensions -e /opt/pi-lite/web-tools.mjs --no-mcp --no-skills --no-context-files --session-dir /workspace/.pi-lite/sessions --append-system-prompt "The only host workspace mounted here is /workspace. Host paths outside /workspace are unavailable. Direct bash network access is blocked, so use web_search, web_fetch, git_clone, and generate_image when you need online or local bridge tools." "$@"'
 fi
 
 # Launch Pi inside strict bwrap --unshare-net + read-only root + isolated workspace
