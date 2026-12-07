@@ -14,6 +14,13 @@ const routes = new Map([
   ['qwen4-mtp:128k', Number(process.env.LLAMA_PORT || 11441)],
 ]);
 const IMAGE_BRIDGE_PORT = Number(process.env.IMAGE_BRIDGE_PORT || 11445);
+const UPSTREAM_LLM_SOCK = process.env.UPSTREAM_LLM_SOCK || '';
+const UPSTREAM_IMG_SOCK = process.env.UPSTREAM_IMG_SOCK || '';
+
+function makeUpstreamTarget(sockPath, port) {
+  if (sockPath) return { socketPath: sockPath };
+  return { hostname: (process.env.UPSTREAM_HOST || '127.0.0.1'), port };
+}
 const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:128k';
 
 const WEB_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -514,8 +521,7 @@ const server = http.createServer(async (req, res) => {
       const data = Buffer.from(JSON.stringify(body));
       const upstream = http.request(
         {
-          hostname: (process.env.UPSTREAM_HOST || '127.0.0.1'),
-          port: IMAGE_BRIDGE_PORT,
+          ...makeUpstreamTarget(UPSTREAM_IMG_SOCK, IMAGE_BRIDGE_PORT),
           path: '/generate',
           method: 'POST',
           headers: {
@@ -576,8 +582,7 @@ const server = http.createServer(async (req, res) => {
     const data = Buffer.from(JSON.stringify(body));
     const upstream = http.request(
       {
-        hostname: (process.env.UPSTREAM_HOST || '127.0.0.1'),
-        port: routes.get(body.model),
+        ...makeUpstreamTarget(UPSTREAM_LLM_SOCK, routes.get(body.model)),
         path: '/v1/chat/completions',
         method: 'POST',
         headers: {

@@ -59,9 +59,13 @@ function Stop-Basalt128K {
     Get-CimInstance Win32_Process -Filter "Name='basalt.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
         Where-Object {
             $_.Name -eq 'basalt.exe' -or
-            ($_.Name -eq 'python.exe' -and $_.CommandLine -like "*$basaltDir*" -and $_.CommandLine -like '*server.py*')
+            ($_.Name -eq 'python.exe' -and $_.CommandLine -like "*$basaltDir*" -and ($_.CommandLine -like '*serve.server*' -or $_.CommandLine -like '*server.py*'))
         } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    for ($w = 0; $w -lt 30; $w++) {
+        if (-not (Get-Process basalt -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 400
+    }
 }
 
 if ($Stop) {

@@ -9,6 +9,8 @@ LITE_DIR="$(cd "$(dirname "$0")" && pwd)"
 WORKSPACE_HOST="${PI_WORKSPACE_WSL:-$(dirname "$LITE_DIR")}"
 STATE_DIR="$HOME/.local/pi-lite-state"
 SOCK_PATH="/tmp/pi-lite-gw-$$.sock"
+LLM_SOCK="/tmp/pi-lite-llm-$$.sock"
+IMG_SOCK="/tmp/pi-lite-img-$$.sock"
 
 mkdir -p "$STATE_DIR/agent/extensions" "$STATE_DIR/tmp"
 cp -f "$LITE_DIR/models.json" "$STATE_DIR/agent/models.json"
@@ -19,12 +21,12 @@ LLAMA_PORT="${LLAMA_PORT:-11441}"
 IMAGE_BRIDGE_PORT="${IMAGE_BRIDGE_PORT:-11445}"
 ENABLE_IMAGE_BRIDGE="${ENABLE_IMAGE_BRIDGE:-0}"
 
-# Start WSL->Windows interop bridge for LLM backend (and optional image bridge)
-WIN_PORT="$LLAMA_PORT" "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-w2w-$$.log 2>&1 &
+# Start per-session WSL->Windows interop Unix-socket bridges (zero fixed TCP ports in WSL)
+WIN_PORT="$LLAMA_PORT" LISTEN_SOCK="$LLM_SOCK" "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-w2w-$$.log 2>&1 &
 W2W_PID=$!
 IMG_PID=""
 if [ "$ENABLE_IMAGE_BRIDGE" = "1" ]; then
-  WIN_PORT="$IMAGE_BRIDGE_PORT" "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-img-$$.log 2>&1 &
+  WIN_PORT="$IMAGE_BRIDGE_PORT" LISTEN_SOCK="$IMG_SOCK" "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-img-$$.log 2>&1 &
   IMG_PID=$!
 fi
 
@@ -32,12 +34,14 @@ fi
 UPSTREAM_HOST="${UPSTREAM_HOST:-127.0.0.1}" \
 LLAMA_PORT="$LLAMA_PORT" \
 IMAGE_BRIDGE_PORT="$IMAGE_BRIDGE_PORT" \
+UPSTREAM_LLM_SOCK="$LLM_SOCK" \
+UPSTREAM_IMG_SOCK="${IMG_PID:+$IMG_SOCK}" \
 ACTIVE_MODEL="${ACTIVE_MODEL:-qwen4-mtp:128k}" \
 WORKSPACE_HOST="$WORKSPACE_HOST" \
 PI_GW_SOCK="$SOCK_PATH" \
   "$NODE_BIN" "$LITE_DIR/gateway-unix.mjs" >/tmp/pi-lite-gw-$$.log 2>&1 &
 GW_PID=$!
-trap 'kill "$GW_PID" "$W2W_PID" ${IMG_PID:+"$IMG_PID"} 2>/dev/null || true; rm -f "$SOCK_PATH" /tmp/pi-lite-gw-$$.log /tmp/pi-lite-w2w-$$.log /tmp/pi-lite-img-$$.log' EXIT
+trap 'kill "$GW_PID" "$W2W_PID" ${IMG_PID:+"$IMG_PID"} 2>/dev/null || true; rm -f "$SOCK_PATH" "$LLM_SOCK" "$IMG_SOCK" /tmp/pi-lite-gw-$$.log /tmp/pi-lite-w2w-$$.log /tmp/pi-lite-img-$$.log' EXIT
 
 for _ in $(seq 1 40); do
   [ -S "$SOCK_PATH" ] && break
