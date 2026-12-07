@@ -34,24 +34,27 @@ if ($backend -eq 'basalt') {
     & (Join-Path $repoRoot 'scripts\Start-Llama-128K.ps1')
 }
 
-# Auto-start local image generation bridge in background (windowless) if present
-$imgPort = if ($env:IMAGE_BRIDGE_PORT) { [int]$env:IMAGE_BRIDGE_PORT } else { 11445 }
-$imgScript = Join-Path $repoRoot 'scripts\image\image_bridge.py'
-$imgReady = $false
-try {
-    if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true }
-} catch {}
-if (-not $imgReady -and (Test-Path $imgScript)) {
-    $pyExe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
-    if ($pyExe) {
-        $logDir = Join-Path $repoRoot 'logs'
-        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-        Start-Process -FilePath $pyExe -ArgumentList @($imgScript) -WorkingDirectory $repoRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDir 'image-bridge.out.log') -RedirectStandardError (Join-Path $logDir 'image-bridge.err.log') | Out-Null
-        for ($i = 0; $i -lt 20; $i++) {
-            Start-Sleep -Milliseconds 300
-            try {
-                if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true; break }
-            } catch {}
+# Auto-start local image generation bridge in background (windowless) when ENABLE_IMAGE_BRIDGE=1
+$enableImg = $env:ENABLE_IMAGE_BRIDGE -and ($env:ENABLE_IMAGE_BRIDGE.ToLower() -in @('1', 'true', 'yes'))
+if ($enableImg) {
+    $imgPort = if ($env:IMAGE_BRIDGE_PORT) { [int]$env:IMAGE_BRIDGE_PORT } else { 11445 }
+    $imgScript = Join-Path $repoRoot 'scripts\image\image_bridge.py'
+    $imgReady = $false
+    try {
+        if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true }
+    } catch {}
+    if (-not $imgReady -and (Test-Path $imgScript)) {
+        $pyExe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
+        if ($pyExe) {
+            $logDir = Join-Path $repoRoot 'logs'
+            New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+            Start-Process -FilePath $pyExe -ArgumentList @($imgScript) -WorkingDirectory $repoRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDir 'image-bridge.out.log') -RedirectStandardError (Join-Path $logDir 'image-bridge.err.log') | Out-Null
+            for ($i = 0; $i -lt 20; $i++) {
+                Start-Sleep -Milliseconds 300
+                try {
+                    if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true; break }
+                } catch {}
+            }
         }
     }
 }
@@ -61,12 +64,17 @@ function To-WslPath([string]$winPath) {
     return "/mnt/$($full.Substring(0,1).ToLower())$($full.Substring(2).Replace('\','/'))"
 }
 
+$winNodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
+if (-not $winNodeCmd) {
+    throw 'Windows node.exe not found in PATH. Install Node.js on Windows first (required for the WSL->Windows loopback bridge).'
+}
+$winNodeWsl = To-WslPath $winNodeCmd.Source
 $wslWs = To-WslPath $workspaceDir
 $wslScript = To-WslPath (Join-Path $PSScriptRoot 'run-pi-bwrap.sh')
 $winPipe = (Resolve-Path (Join-Path $PSScriptRoot 'win-tcp-pipe.cjs')).Path
 
 if ($Verify) {
-    wsl -d Ubuntu -- env "PI_WORKSPACE_WSL=$wslWs" "WIN_PIPE_SCRIPT=$winPipe" bash $wslScript --verify
+    wsl -d Ubuntu -- env "PI_WORKSPACE_WSL=$wslWs" "WIN_PIPE_SCRIPT=$winPipe" "WIN_NODE_WSL=$winNodeWsl" bash $wslScript --verify
 } else {
-    wsl -d Ubuntu -- env "PI_WORKSPACE_WSL=$wslWs" "WIN_PIPE_SCRIPT=$winPipe" bash $wslScript @ExtraArgs
+    wsl -d Ubuntu -- env "PI_WORKSPACE_WSL=$wslWs" "WIN_PIPE_SCRIPT=$winPipe" "WIN_NODE_WSL=$winNodeWsl" bash $wslScript @ExtraArgs
 }

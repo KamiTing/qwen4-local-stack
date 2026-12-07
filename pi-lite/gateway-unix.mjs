@@ -3,16 +3,15 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import http from 'node:http';
+import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
 const execFileAsync = promisify(execFile);
-const WORKSPACE_ROOT = path.resolve(process.env.WORKSPACE_HOST || '/mnt/c/Qwen');
+const WORKSPACE_ROOT = path.resolve(process.env.WORKSPACE_HOST || process.cwd());
 
 const routes = new Map([
-  ['qwen4-pi:64k', 11434],
-  ['qwen4-pi:128k', 11434],
-  ['qwen4-mtp:128k', 11441],
+  ['qwen4-mtp:128k', Number(process.env.LLAMA_PORT || 11441)],
 ]);
 const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:128k';
 
@@ -121,7 +120,7 @@ async function assertPublicHttpUrl(rawUrl) {
       err.statusCode = 403;
       throw err;
     }
-    return parsed;
+    return { parsed, address: host, family: net.isIP(host) };
   }
   let records;
   try {
@@ -136,17 +135,56 @@ async function assertPublicHttpUrl(rawUrl) {
     err.statusCode = 403;
     throw err;
   }
-  return parsed;
+  return { parsed, address: records[0].address, family: records[0].family };
 }
 
-async function readResponseBufferLimited(response, maxBytes) {
-  if (!response.body) return Buffer.alloc(0);
+function pinnedHttpGet({ parsed, address, family, headers, timeoutMs = 20000 }) {
+  return new Promise((resolve, reject) => {
+    const isHttps = parsed.protocol === 'https:';
+    const mod = isHttps ? https : http;
+    const req = mod.request(
+      {
+        host: address,
+        family,
+        port: parsed.port ? Number(parsed.port) : (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'GET',
+        headers: {
+          ...headers,
+          Host: parsed.host,
+        },
+        ...(isHttps ? { servername: parsed.hostname } : {}),
+      },
+      (response) => {
+        const remote = response.socket?.remoteAddress || '';
+        if (!remote || isBlockedIp(remote)) {
+          response.destroy();
+          const err = new Error('Connected remote IP is private or blocked');
+          err.statusCode = 403;
+          reject(err);
+          return;
+        }
+        resolve(response);
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      const err = new Error('Upstream request timed out');
+      err.statusCode = 504;
+      req.destroy(err);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function readStreamBufferLimited(stream, maxBytes) {
   const chunks = [];
   let total = 0;
-  for await (const chunk of response.body) {
+  for await (const chunk of stream) {
     total += chunk.length;
     if (total > maxBytes) {
       chunks.push(chunk.subarray(0, chunk.length - (total - maxBytes)));
+      stream.destroy();
       break;
     }
     chunks.push(chunk);
@@ -296,19 +334,23 @@ async function handleWebFetch(req, res) {
   let response;
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const parsed = await assertPublicHttpUrl(currentUrl);
-      response = await fetch(parsed.toString(), {
-        method: 'GET',
-        redirect: 'manual',
+      const { parsed, address, family } = await assertPublicHttpUrl(currentUrl);
+      response = await pinnedHttpGet({
+        parsed,
+        address,
+        family,
         headers: {
           'User-Agent': parsed.hostname.endsWith('wikipedia.org') ? WIKI_UA : WEB_UA,
           'Accept': 'text/html,application/xhtml+xml,application/xml,text/plain,application/json;q=0.9,*/*;q=0.5',
           'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8',
+          'Accept-Encoding': 'identity',
         },
-        signal: AbortSignal.timeout(20000),
+        timeoutMs: 20000,
       });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
+      const status = response.statusCode || 0;
+      if (status >= 300 && status < 400) {
+        const location = response.headers.location;
+        response.resume();
         if (!location) break;
         currentUrl = new URL(location, parsed).toString();
         continue;
@@ -325,7 +367,7 @@ async function handleWebFetch(req, res) {
     return;
   }
 
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const contentType = String(response.headers['content-type'] || '').toLowerCase();
   const isTextLike =
     contentType === '' ||
     contentType.includes('text/') ||
@@ -334,17 +376,18 @@ async function handleWebFetch(req, res) {
     contentType.includes('javascript');
 
   if (!isTextLike) {
+    response.resume();
     sendJson(res, 415, {
       error: `Unsupported content type: ${contentType}`,
       finalUrl: currentUrl,
-      status: response.status,
+      status: response.statusCode,
     });
     return;
   }
 
   let buf;
   try {
-    buf = await readResponseBufferLimited(response, MAX_FETCH_BYTES);
+    buf = await readStreamBufferLimited(response, MAX_FETCH_BYTES);
   } catch (err) {
     sendJson(res, 502, { error: `Failed reading response body: ${err.message}` });
     return;
@@ -368,7 +411,7 @@ async function handleWebFetch(req, res) {
   sendJson(res, 200, {
     url: rawUrl,
     finalUrl: currentUrl,
-    status: response.status,
+    status: response.statusCode,
     contentType,
     title,
     content,
@@ -405,9 +448,9 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req, 16 * 1024);
       const rawUrl = String(body.url || '').trim();
-      const parsed = await assertPublicHttpUrl(rawUrl);
-      if (parsed.protocol !== 'https:') {
-        sendJson(res, 403, { error: 'Only https:// git repositories are allowed' });
+      const { parsed } = await assertPublicHttpUrl(rawUrl);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+        sendJson(res, 403, { error: 'Only public https:// git repositories without embedded credentials are allowed' });
         return;
       }
       const repoName = path.basename(parsed.pathname.replace(/\/+$/, ''), '.git') || 'repo';
@@ -427,7 +470,13 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
-      const args = ['-c', 'core.hooksPath=/dev/null', 'clone', '--single-branch'];
+      const args = [
+        '-c', 'core.hooksPath=/dev/null',
+        '-c', 'http.followRedirects=false',
+        '-c', 'protocol.file.allow=never',
+        '-c', 'protocol.ext.allow=never',
+        'clone', '--single-branch',
+      ];
       const depth = body.depth === undefined ? 1 : Number(body.depth);
       if (Number.isInteger(depth) && depth > 0) args.push('--depth', String(depth));
       const branch = String(body.branch || '').trim();

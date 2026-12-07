@@ -16,6 +16,7 @@
 - **硬體建議**：NVIDIA GPU（CUDA）、建議 12 GB+ VRAM 與 32 GB+ 系統 RAM（可透過 `.env` 調整 `BASALT_RESIDENT_BUDGET_GIB` 或 `QWEN4_N_CPU_MOE`）
 - **工具**：
   - WSL2（Ubuntu）與 `bubblewrap`（`sudo apt install -y bubblewrap`）
+  - Node.js（Windows 端，供 WSL→Windows loopback 橋接 `win-tcp-pipe.cjs` 使用）
   - Python 3.12+（Basalt 前端；可用 `uv venv --python 3.12` 建立）
   - *(僅編譯 `llama.cpp` / `stable-diffusion.cpp` 時需要)* Git、CMake、Ninja、Visual Studio 2022 Build Tools（C++ 桌面開發）、CUDA Toolkit
 
@@ -87,7 +88,9 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
 
 ---
 
-### 步驟 4：建置 MTP 128K Draft 模型（Q4_K_M）
+### 步驟 4：取得或自建 MTP 128K Draft 模型（Q4_K_M，僅 `llama.cpp` 後端需要）
+
+> **快速選項**：Hugging Face 上已有社群預先封裝的 `mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf` 可直接下載使用；若希望完全自行從權重分片重現，請執行以下三步：
 
 1. 從 Hugging Face 分片僅下載 MTP 所需張量（約數 GB，不需下載完整 70GB BF16）：
    ```powershell
@@ -113,11 +116,12 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
 
 ### 步驟 5：安裝並啟動 Pi Lite 輕量沙盒（免 Docker，WSL2 + `bwrap`）
 
-1. 在 WSL2 Ubuntu 中安裝 Node 22 與 Pi（首次僅需跑一次，純使用者空間、免 `sudo`）：
+1. 在 WSL2 Ubuntu 中安裝 `bubblewrap`（一次 `sudo`），並於使用者空間安裝 Node `v22.23.5`、Pi `1.8.0`、`rg` 與 `fd`：
    ```powershell
+   wsl -d Ubuntu -- sudo apt update && sudo apt install -y bubblewrap
    wsl -d Ubuntu -- bash ./pi-lite/setup-wsl-runtime.sh
    ```
-   *(若尚未安裝 `bubblewrap`，請先在 WSL 執行 `sudo apt install -y bubblewrap`。)*
+   > **Ubuntu 24.04+ 注意事項**：若 AppArmor 限制了非特權 user namespace（`bwrap --unshare-net` 報權限錯誤），請為 `/usr/bin/bwrap` 建立 AppArmor profile，或在 WSL 中設定 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`。
 2. 啟動 128K 模型伺服器並進入 Pi Lite：
    ```powershell
    .\Start-Pi.cmd

@@ -54,6 +54,15 @@ else
   exec /opt/pi/bin/pi --agent-dir /home/sandbox/.pi/agent --provider llamacpp --model qwen4-mtp:128k --thinking high --offline --no-extensions -e /opt/pi-lite/web-tools.mjs --no-mcp --no-skills --no-context-files --session-dir /workspace/.pi-lite/sessions --append-system-prompt "The only host workspace mounted here is /workspace. Host paths outside /workspace are unavailable. Direct bash network access is blocked, so use web_search, web_fetch, git_clone, and generate_image when you need online or local bridge tools." "$@"'
 fi
 
+# Verify bwrap works (Ubuntu 24.04 AppArmor may block unprivileged user namespaces)
+if ! bwrap --unshare-net --ro-bind / / /bin/true 2>/dev/null; then
+  echo "[pi-lite] ERROR: bwrap --unshare-net failed." >&2
+  echo "[pi-lite] On Ubuntu 24.04+, AppArmor may restrict unprivileged user namespaces." >&2
+  echo "[pi-lite] Fix: add an AppArmor profile for /usr/bin/bwrap or run:" >&2
+  echo "[pi-lite]   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" >&2
+  exit 1
+fi
+
 # Launch Pi inside strict bwrap --unshare-net + read-only root + isolated workspace
 bwrap \
   --unshare-net \
@@ -78,6 +87,8 @@ bwrap \
   --clearenv \
   --setenv HOME /home/sandbox \
   --setenv PATH /opt/node/bin:/opt/pi/bin:/usr/local/bin:/usr/bin:/bin \
+  --setenv LANG C.UTF-8 \
+  --setenv LC_ALL C.UTF-8 \
   --setenv TERM "${TERM:-xterm-256color}" \
   --setenv PI_CODING_AGENT_DIR /home/sandbox/.pi/agent \
   --setenv PI_GATEWAY_URL http://127.0.0.1:8080 \

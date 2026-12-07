@@ -27,7 +27,7 @@ GEN_LOCK = threading.Lock()
 
 
 def _backend_script():
-    return START_LLAMA_PS1 if BACKEND == "llama" else START_BASALT_PS1
+    return START_LLAMA_PS1 if BACKEND in ("llama", "llamacpp", "llama.cpp") else START_BASALT_PS1
 
 
 def http_ok(url, timeout=2):

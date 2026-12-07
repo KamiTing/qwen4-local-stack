@@ -3,21 +3,24 @@ set -euo pipefail
 mkdir -p "$HOME/.local/pi-runtime"
 NODE_DIR="$HOME/.local/pi-runtime/node"
 
-# Ensure Node >= 22.19.0 (required by @earendil-works/pi-coding-agent@1.8.0)
+# Ensure pinned Node v22.23.5 (>= 22.19.0 required by @earendil-works/pi-coding-agent@1.8.0)
+NODE_VER="v22.23.5"
+NODE_TAR="node-${NODE_VER}-linux-x64.tar.xz"
 NEED_NODE=1
 if [ -x "$NODE_DIR/bin/node" ]; then
-  NV="$("$NODE_DIR/bin/node" -p "process.versions.node.split('.').map(Number)" 2>/dev/null || true)"
   if "$NODE_DIR/bin/node" -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit((a>22||(a===22&&b>=19))?0:1)" 2>/dev/null; then
     NEED_NODE=0
   fi
 fi
 if [ "$NEED_NODE" = "1" ]; then
-  NODE_TAR=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | awk '/linux-x64\.tar\.xz$/ {print $2; exit}')
   rm -rf "$NODE_DIR" /tmp/node-dl-$$
   mkdir -p /tmp/node-dl-$$
-  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE_TAR" | tar -xJ -C /tmp/node-dl-$$
-  mv /tmp/node-dl-$$/node-* "$NODE_DIR"
-  rm -rf /tmp/node-dl-$$
+  curl -fsSL "https://nodejs.org/dist/${NODE_VER}/SHASUMS256.txt" -o "/tmp/node-dl-$$/SHASUMS256.txt"
+  curl -fsSL "https://nodejs.org/dist/${NODE_VER}/${NODE_TAR}" -o "/tmp/node-dl-$$/${NODE_TAR}"
+  (cd "/tmp/node-dl-$$" && grep "  ${NODE_TAR}$" SHASUMS256.txt | sha256sum -c -)
+  tar -xJf "/tmp/node-dl-$$/${NODE_TAR}" -C "/tmp/node-dl-$$"
+  mv "/tmp/node-dl-$$/node-${NODE_VER}-linux-x64" "$NODE_DIR"
+  rm -rf "/tmp/node-dl-$$"
 fi
 
 export PATH="$NODE_DIR/bin:$PATH"
