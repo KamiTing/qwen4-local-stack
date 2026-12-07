@@ -41,14 +41,17 @@ def http_ok(url, timeout=2):
 def detect_and_unload_llm():
     """Stop active local LLM (Basalt or llama-server) while generating an image to free GPU VRAM, then restore it afterward."""
     if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/v1/models") or http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
-        subprocess.run(
+        res = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script(), "-Stop"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
             timeout=30,
             creationflags=NO_WINDOW,
         )
+        if res.returncode != 0:
+            raise RuntimeError(f"Failed to stop active LLM backend (exit {res.returncode}): {(res.stderr or '').strip()[:300]}")
         time.sleep(1.5)
         return BACKEND
     return None
@@ -56,14 +59,20 @@ def detect_and_unload_llm():
 
 def restore_llm(target):
     if target:
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script()],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=180,
-            creationflags=NO_WINDOW,
-        )
+        try:
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script()],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=180,
+                creationflags=NO_WINDOW,
+            )
+            if res.returncode != 0:
+                print(f"[image-bridge] WARNING: restore_llm exited {res.returncode}: {(res.stderr or '').strip()[:300]}", flush=True)
+        except Exception as e:
+            print(f"[image-bridge] WARNING: restore_llm failed: {e}", flush=True)
 
 def round_mult(val, lo, hi, mult, default):
     try:
@@ -122,67 +131,75 @@ class Handler(BaseHTTPRequestHandler):
         if model_key not in ("qwen-image-2.1", "chroma"):
             model_key = "qwen-image-2.1"
 
-        width = round_mult(body.get("width", 1024), 512, 1536, 64, 1024)
-        height = round_mult(body.get("height", 1024), 512, 1536, 64, 1024)
-        seed = int(body.get("seed", -1))
-        if seed < 0:
-            seed = random.randint(1, 2147483647)
+        try:
+            width = round_mult(body.get("width", 1024), 512, 1536, 64, 1024)
+            height = round_mult(body.get("height", 1024), 512, 1536, 64, 1024)
+            seed = int(body.get("seed", -1))
+            if seed < 0:
+                seed = random.randint(1, 2147483647)
 
-        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        if model_key == "qwen-image-2.1":
-            steps = 8
-            cfg = float(body.get("cfg_scale", 1.0))
-            fname = f"qwen21_{ts}_{seed}.png"
-            out_path = OUT_DIR / fname
-            model_label = "Qwen-Image-2.1-Turbo-Q8_0 + Uncensored Qwen3-VL-8B"
-            cmd = [
-                str(SD_CLI),
-                "--diffusion-model", str(QWEN21_DIR / "qwen-image-2.1-turbo-Q8_0.gguf"),
-                "--vae", str(QWEN21_DIR / "qwen_image_2.1_vae_bf16.safetensors"),
-                "--llm", str(QWEN21_DIR / "Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf"),
-                "--sigmas", "qwen-image-2.1-turbo",
-                "--steps", str(steps),
-                "--cfg-scale", str(cfg),
-                "--sampling-method", "euler",
-                "-W", str(width),
-                "-H", str(height),
-                "-s", str(seed),
-                "--offload-to-cpu",
-                "--diffusion-fa",
-                "--vae-tiling",
-                "-p", prompt,
-                "-o", str(out_path),
-            ]
-        else:
-            neg = str(body.get("negative_prompt", "low quality, blurry, watermark, deformed")).strip()
-            steps = max(8, min(40, int(body.get("steps", 20))))
-            cfg = max(1.0, min(8.0, float(body.get("cfg_scale", 4.0))))
-            fname = f"chroma_{ts}_{seed}.png"
-            out_path = OUT_DIR / fname
-            model_label = "Chroma1-HD-Q6_K (uncensored)"
-            cmd = [
-                str(SD_CLI),
-                "--diffusion-model", str(CHROMA_DIR / "Chroma1-HD-Q6_K.gguf"),
-                "--vae", str(CHROMA_DIR / "ae.safetensors"),
-                "--t5xxl", str(CHROMA_DIR / "t5-v1_1-xxl-encoder-Q4_K_M.gguf"),
-                "--model-args", "chroma_use_dit_mask=false",
-                "--cfg-scale", str(cfg),
-                "--sampling-method", "euler",
-                "--steps", str(steps),
-                "-W", str(width),
-                "-H", str(height),
-                "-s", str(seed),
-                "--clip-on-cpu",
-                "--diffusion-fa",
-                "--vae-tiling",
-                "-p", prompt,
-                "-n", neg,
-                "-o", str(out_path),
-            ]
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            if model_key == "qwen-image-2.1":
+                steps = 8
+                cfg = float(body.get("cfg_scale", 1.0))
+                fname = f"qwen21_{ts}_{seed}.png"
+                out_path = OUT_DIR / fname
+                model_label = "Qwen-Image-2.1-Turbo-Q8_0 + Uncensored Qwen3-VL-8B"
+                cmd = [
+                    str(SD_CLI),
+                    "--diffusion-model", str(QWEN21_DIR / "qwen-image-2.1-turbo-Q8_0.gguf"),
+                    "--vae", str(QWEN21_DIR / "qwen_image_2.1_vae_bf16.safetensors"),
+                    "--llm", str(QWEN21_DIR / "Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf"),
+                    "--sigmas", "qwen-image-2.1-turbo",
+                    "--steps", str(steps),
+                    "--cfg-scale", str(cfg),
+                    "--sampling-method", "euler",
+                    "-W", str(width),
+                    "-H", str(height),
+                    "-s", str(seed),
+                    "--offload-to-cpu",
+                    "--diffusion-fa",
+                    "--vae-tiling",
+                    "-p", prompt,
+                    "-o", str(out_path),
+                ]
+            else:
+                neg = str(body.get("negative_prompt", "low quality, blurry, watermark, deformed")).strip()
+                steps = max(8, min(40, int(body.get("steps", 20))))
+                cfg = max(1.0, min(8.0, float(body.get("cfg_scale", 4.0))))
+                fname = f"chroma_{ts}_{seed}.png"
+                out_path = OUT_DIR / fname
+                model_label = "Chroma1-HD-Q6_K (uncensored)"
+                cmd = [
+                    str(SD_CLI),
+                    "--diffusion-model", str(CHROMA_DIR / "Chroma1-HD-Q6_K.gguf"),
+                    "--vae", str(CHROMA_DIR / "ae.safetensors"),
+                    "--t5xxl", str(CHROMA_DIR / "t5-v1_1-xxl-encoder-Q4_K_M.gguf"),
+                    "--model-args", "chroma_use_dit_mask=false",
+                    "--cfg-scale", str(cfg),
+                    "--sampling-method", "euler",
+                    "--steps", str(steps),
+                    "-W", str(width),
+                    "-H", str(height),
+                    "-s", str(seed),
+                    "--clip-on-cpu",
+                    "--diffusion-fa",
+                    "--vae-tiling",
+                    "-p", prompt,
+                    "-n", neg,
+                    "-o", str(out_path),
+                ]
+        except (TypeError, ValueError) as e:
+            self.send_json(400, {"error": f"Invalid numeric parameter: {e}"})
+            return
 
         with GEN_LOCK:
             t0 = time.monotonic()
-            prev_llm = detect_and_unload_llm()
+            try:
+                prev_llm = detect_and_unload_llm()
+            except Exception as e:
+                self.send_json(500, {"error": str(e)})
+                return
             try:
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
                 if proc.returncode != 0 or not out_path.exists():

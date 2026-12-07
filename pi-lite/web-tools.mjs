@@ -164,6 +164,7 @@ export default function webToolsExtension(pi) {
     },
   });
 
+  if (process.env.ENABLE_IMAGE_BRIDGE === "1") {
   pi.registerTool({
     name: "generate_image",
     label: "Generate Image (Uncensored Qwen-Image-2.1 / Chroma)",
@@ -252,6 +253,7 @@ export default function webToolsExtension(pi) {
       };
     },
   });
+  }
 
   pi.registerTool({
     name: "git_clone",

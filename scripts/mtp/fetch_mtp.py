@@ -1,6 +1,7 @@
 import argparse, json, pathlib, struct, time, urllib.request
 
 REPO = "OpenUncensored/Qwen4-35B-A3B-Uncensored"
+DEFAULT_REVISION = "0b86787a3396095bc19ab2746ac58040ee53cc01"
 SHARDS = [
     "model-00031-of-00033.safetensors",
     "model-00032-of-00033.safetensors",
@@ -12,11 +13,11 @@ def range_get(url, lo, hi, timeout=60):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
-def inspect():
+def inspect(revision=DEFAULT_REVISION):
     items = []
     total = 0
     for shard in SHARDS:
-        url = f"https://huggingface.co/{REPO}/resolve/main/{shard}"
+        url = f"https://huggingface.co/{REPO}/resolve/{revision}/{shard}"
         hlen = struct.unpack("<Q", range_get(url, 0, 7))[0]
         hdr = json.loads(range_get(url, 8, 8 + hlen - 1).decode("utf-8"))
         for k, v in hdr.items():
@@ -38,7 +39,7 @@ def inspect():
     print(f"TOTAL: {len(items)} tensors, {total/1e9:.3f} GB")
     return items
 
-def download(out_dir, items):
+def download(out_dir, items, revision=DEFAULT_REVISION):
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").write_text(json.dumps(items, indent=2), encoding="utf-8")
@@ -50,7 +51,7 @@ def download(out_dir, items):
         if fn.exists() and fn.stat().st_size == it["bytes"]:
             done_bytes += it["bytes"]
             continue
-        url = f"https://huggingface.co/{REPO}/resolve/main/{it['shard']}"
+        url = f"https://huggingface.co/{REPO}/resolve/{revision}/{it['shard']}"
         base = it["file_offset"]
         rem = it["bytes"]
         pos = 0
@@ -81,10 +82,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--download", action="store_true")
     ap.add_argument("--out", default="./models/mtp-raw")
+    ap.add_argument("--revision", default=DEFAULT_REVISION)
     args = ap.parse_args()
-    items = inspect()
+    items = inspect(revision=args.revision)
     if args.download:
-        download(args.out, items)
+        download(args.out, items, revision=args.revision)
 
 if __name__ == "__main__":
     main()

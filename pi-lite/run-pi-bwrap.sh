@@ -15,20 +15,29 @@ cp -f "$LITE_DIR/models.json" "$STATE_DIR/agent/models.json"
 cp -f "$LITE_DIR/settings.json" "$STATE_DIR/agent/settings.json"
 cp -f "$LITE_DIR/web-tools.mjs" "$STATE_DIR/agent/extensions/web-tools.mjs"
 
-# Start WSL->Windows interop bridges for Basalt (11441) and local image bridge (11445)
-WIN_PORT=11441 "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-w2w-$$.log 2>&1 &
-W2W_PID=$!
-WIN_PORT=11445 "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-img-$$.log 2>&1 &
-IMG_PID=$!
+LLAMA_PORT="${LLAMA_PORT:-11441}"
+IMAGE_BRIDGE_PORT="${IMAGE_BRIDGE_PORT:-11445}"
+ENABLE_IMAGE_BRIDGE="${ENABLE_IMAGE_BRIDGE:-0}"
 
-# Start gateway-unix.mjs outside sandbox (has internet + localhost Basalt & image bridge access)
+# Start WSL->Windows interop bridge for LLM backend (and optional image bridge)
+WIN_PORT="$LLAMA_PORT" "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-w2w-$$.log 2>&1 &
+W2W_PID=$!
+IMG_PID=""
+if [ "$ENABLE_IMAGE_BRIDGE" = "1" ]; then
+  WIN_PORT="$IMAGE_BRIDGE_PORT" "$NODE_BIN" "$LITE_DIR/wsl-to-win-11441.mjs" >/tmp/pi-lite-img-$$.log 2>&1 &
+  IMG_PID=$!
+fi
+
+# Start gateway-unix.mjs outside sandbox (has internet + localhost LLM & optional image bridge access)
 UPSTREAM_HOST="${UPSTREAM_HOST:-127.0.0.1}" \
+LLAMA_PORT="$LLAMA_PORT" \
+IMAGE_BRIDGE_PORT="$IMAGE_BRIDGE_PORT" \
 ACTIVE_MODEL="${ACTIVE_MODEL:-qwen4-mtp:128k}" \
 WORKSPACE_HOST="$WORKSPACE_HOST" \
 PI_GW_SOCK="$SOCK_PATH" \
   "$NODE_BIN" "$LITE_DIR/gateway-unix.mjs" >/tmp/pi-lite-gw-$$.log 2>&1 &
 GW_PID=$!
-trap 'kill "$GW_PID" "$W2W_PID" "$IMG_PID" 2>/dev/null || true; rm -f "$SOCK_PATH" /tmp/pi-lite-gw-$$.log /tmp/pi-lite-w2w-$$.log /tmp/pi-lite-img-$$.log' EXIT
+trap 'kill "$GW_PID" "$W2W_PID" ${IMG_PID:+"$IMG_PID"} 2>/dev/null || true; rm -f "$SOCK_PATH" /tmp/pi-lite-gw-$$.log /tmp/pi-lite-w2w-$$.log /tmp/pi-lite-img-$$.log' EXIT
 
 for _ in $(seq 1 40); do
   [ -S "$SOCK_PATH" ] && break
@@ -93,4 +102,5 @@ bwrap \
   --setenv PI_CODING_AGENT_DIR /home/sandbox/.pi/agent \
   --setenv PI_GATEWAY_URL http://127.0.0.1:8080 \
   --setenv PI_GW_SOCK /run/pi-gw.sock \
+  --setenv ENABLE_IMAGE_BRIDGE "$ENABLE_IMAGE_BRIDGE" \
   /bin/bash -c "$INNER_CMD" -- "$@"

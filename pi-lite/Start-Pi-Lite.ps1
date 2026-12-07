@@ -35,9 +35,11 @@ if ($backend -eq 'basalt') {
 }
 
 # Auto-start local image generation bridge in background (windowless) when ENABLE_IMAGE_BRIDGE=1
+$llamaPort = if ($env:LLAMA_PORT) { [int]$env:LLAMA_PORT } else { 11441 }
+$imgPort = if ($env:IMAGE_BRIDGE_PORT) { [int]$env:IMAGE_BRIDGE_PORT } else { 11445 }
 $enableImg = $env:ENABLE_IMAGE_BRIDGE -and ($env:ENABLE_IMAGE_BRIDGE.ToLower() -in @('1', 'true', 'yes'))
+$enableImgFlag = if ($enableImg) { '1' } else { '0' }
 if ($enableImg) {
-    $imgPort = if ($env:IMAGE_BRIDGE_PORT) { [int]$env:IMAGE_BRIDGE_PORT } else { 11445 }
     $imgScript = Join-Path $repoRoot 'scripts\image\image_bridge.py'
     $imgReady = $false
     try {
@@ -73,8 +75,16 @@ $wslWs = To-WslPath $workspaceDir
 $wslScript = To-WslPath (Join-Path $PSScriptRoot 'run-pi-bwrap.sh')
 $winPipe = (Resolve-Path (Join-Path $PSScriptRoot 'win-tcp-pipe.cjs')).Path
 
+$wslEnv = @(
+    "PI_WORKSPACE_WSL=$wslWs",
+    "WIN_PIPE_SCRIPT=$winPipe",
+    "WIN_NODE_WSL=$winNodeWsl",
+    "LLAMA_PORT=$llamaPort",
+    "IMAGE_BRIDGE_PORT=$imgPort",
+    "ENABLE_IMAGE_BRIDGE=$enableImgFlag"
+)
 if ($Verify) {
-    wsl -d Ubuntu -- env "PI_WORKSPACE_WSL=$wslWs" "WIN_PIPE_SCRIPT=$winPipe" "WIN_NODE_WSL=$winNodeWsl" bash $wslScript --verify
+    wsl -d Ubuntu -- env @wslEnv bash $wslScript --verify
 } else {
-    wsl -d Ubuntu -- env "PI_WORKSPACE_WSL=$wslWs" "WIN_PIPE_SCRIPT=$winPipe" "WIN_NODE_WSL=$winNodeWsl" bash $wslScript @ExtraArgs
+    wsl -d Ubuntu -- env @wslEnv bash $wslScript @ExtraArgs
 }

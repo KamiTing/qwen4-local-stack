@@ -13,6 +13,7 @@ const WORKSPACE_ROOT = path.resolve(process.env.WORKSPACE_HOST || process.cwd())
 const routes = new Map([
   ['qwen4-mtp:128k', Number(process.env.LLAMA_PORT || 11441)],
 ]);
+const IMAGE_BRIDGE_PORT = Number(process.env.IMAGE_BRIDGE_PORT || 11445);
 const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:128k';
 
 const WEB_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -514,11 +515,11 @@ const server = http.createServer(async (req, res) => {
       const upstream = http.request(
         {
           hostname: (process.env.UPSTREAM_HOST || '127.0.0.1'),
-          port: 11445,
+          port: IMAGE_BRIDGE_PORT,
           path: '/generate',
           method: 'POST',
           headers: {
-            Host: '127.0.0.1:11445',
+            Host: `127.0.0.1:${IMAGE_BRIDGE_PORT}`,
             'Content-Type': 'application/json',
             'Content-Length': data.length,
           },
@@ -532,7 +533,7 @@ const server = http.createServer(async (req, res) => {
       );
       upstream.setTimeout(360000, () => upstream.destroy(new Error('timeout')));
       upstream.on('error', () => {
-        if (!res.headersSent) sendJson(res, 502, { error: 'Local image generation service (port 11445) unavailable' });
+        if (!res.headersSent) sendJson(res, 502, { error: `Local image generation service (port ${IMAGE_BRIDGE_PORT}) unavailable` });
       });
       res.on('close', () => upstream.destroy());
       upstream.end(data);

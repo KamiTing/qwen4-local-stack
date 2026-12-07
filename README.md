@@ -90,7 +90,11 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
 
 ### 步驟 4：取得或自建 MTP 128K Draft 模型（Q4_K_M，僅 `llama.cpp` 後端需要）
 
-> **快速選項**：Hugging Face 上已有社群預先封裝的 `mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf` 可直接下載使用；若希望完全自行從權重分片重現，請執行以下三步：
+> **快速選項**：同一個上游倉庫 `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`（revision `81a0b3d826fcfb27cdc3a04ee91df94218a451d7`）已提供預先封裝的 MTP GGUF，可直接下載並在 `.env` 設 `QWEN4_MTP_DRAFT_GGUF=./models/mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf`：
+> ```powershell
+> hf download OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --revision 81a0b3d826fcfb27cdc3a04ee91df94218a451d7 --local-dir .\models
+> ```
+> 若希望完全自行從權重分片重現，請執行以下三步：
 
 1. 從 Hugging Face 分片僅下載 MTP 所需張量（約數 GB，不需下載完整 70GB BF16）：
    ```powershell
