@@ -1,14 +1,14 @@
 {
   "providers": {
     "llamacpp": {
-      "baseUrl": "http://gateway:8080/v1",
+      "baseUrl": "http://127.0.0.1:8080/v1",
       "models": [
         {
           "input": [
             "text",
             "image"
           ],
-          "name": "Qwen4 OpenUncensored MTP 192K",
+          "name": "Qwen4 OpenUncensored Basalt MTP 192K",
           "thinkingLevelMap": {
             "minimal": null,
             "high": "high",

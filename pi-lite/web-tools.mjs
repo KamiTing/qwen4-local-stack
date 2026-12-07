@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 
-const GATEWAY_BASE = process.env.PI_WEB_GATEWAY_URL || "http://gateway:8080";
+const GATEWAY_BASE = process.env.PI_WEB_GATEWAY_URL || "http://127.0.0.1:8080";
 
 async function postGateway(path, payload, signal) {
   const res = await fetch(`${GATEWAY_BASE}${path}`, {
@@ -168,7 +168,7 @@ export default function webToolsExtension(pi) {
     name: "generate_image",
     label: "Generate Image (Uncensored Qwen-Image-2.1 / Chroma)",
     description:
-      "Generate an image locally using the uncensored Qwen-Image-2.1-Turbo (default, supports Traditional Chinese text rendering) or Chroma1-HD model, saving a PNG under /workspace/outputs/images/.",
+      "Generate an image locally using the uncensored Qwen-Image-2.1-Turbo (default, supports Traditional Chinese text rendering) or Chroma1-HD model, saving a PNG under /workspace/outputs/images/ (C:\\Qwen\\outputs\\images\\).",
     promptSnippet: "Generate an uncensored local image (default: Qwen-Image-2.1-Turbo) and return the saved PNG path",
     promptGuidelines: [
       "Use generate_image whenever the user asks to draw, create, or generate an image.",

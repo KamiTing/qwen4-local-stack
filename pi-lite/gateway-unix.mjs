@@ -1,11 +1,12 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
-const LLAMA_PORT = Number(process.env.LLAMA_PORT || 11441);
-const IMAGE_BRIDGE_PORT = Number(process.env.IMAGE_BRIDGE_PORT || 11445);
 const routes = new Map([
-  ['qwen4-mtp:192k', LLAMA_PORT],
+  ['qwen4-pi:64k', 11434],
+  ['qwen4-pi:128k', 11434],
+  ['qwen4-mtp:192k', 11441],
 ]);
 const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:192k';
 
@@ -98,7 +99,7 @@ async function assertPublicHttpUrl(rawUrl) {
     !host ||
     host === 'localhost' ||
     host === 'gateway' ||
-    host === 'host.docker.internal' ||
+    host === (process.env.UPSTREAM_HOST || '127.0.0.1') ||
     host === 'metadata.google.internal' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
@@ -400,12 +401,12 @@ const server = http.createServer(async (req, res) => {
       const data = Buffer.from(JSON.stringify(body));
       const upstream = http.request(
         {
-          hostname: 'host.docker.internal',
-          port: IMAGE_BRIDGE_PORT,
+          hostname: (process.env.UPSTREAM_HOST || '127.0.0.1'),
+          port: 11445,
           path: '/generate',
           method: 'POST',
           headers: {
-            Host: `127.0.0.1:${IMAGE_BRIDGE_PORT}`,
+            Host: '127.0.0.1:11445',
             'Content-Type': 'application/json',
             'Content-Length': data.length,
           },
@@ -462,7 +463,7 @@ const server = http.createServer(async (req, res) => {
     const data = Buffer.from(JSON.stringify(body));
     const upstream = http.request(
       {
-        hostname: 'host.docker.internal',
+        hostname: (process.env.UPSTREAM_HOST || '127.0.0.1'),
         port: routes.get(body.model),
         path: '/v1/chat/completions',
         method: 'POST',
@@ -492,4 +493,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(8080, '0.0.0.0');
+const sockPath = process.env.PI_GW_SOCK || '/tmp/pi-lite-gw.sock';
+fs.rmSync(sockPath, { force: true });
+server.listen(sockPath, () => fs.chmodSync(sockPath, 0o600));

@@ -4,7 +4,7 @@
 
 - **推薦主力（RTX 50 系列 Blackwell）：Basalt 192K + MTP（NVFP4）**：支援 **196,608 tokens（192K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`120–129 tok/s`**（比 `llama.cpp` 快近 3 倍）。
 - **相容後端（RTX 30/40 系列）：自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 192K `q8_0` KV、Flash Attention、MTP Draft 加速（繁中 `thinking high` 約 `44 tok/s`）與視覺輸入（`mmproj`）。
-- **Pi 1.8.0 Docker 隔離沙盒**：無直連外網、無 `docker.sock`、根檔案系統唯讀，僅掛載指定工作目錄；透過 `gateway` 容器提供受控模型轉發、防 SSRF 的 `web_search` / `web_fetch` 上網工具，以及選用的本機生圖橋接。
+- **Pi Lite 輕量安全沙盒（免 Docker、WSL2 + `bwrap`）**：不需安裝 Docker Desktop；透過 `bwrap --unshare-net` 完全斷直連外網、根目錄唯讀、隱藏宿主管個人目錄，並經由 Unix Socket 橋接 `gateway-unix.mjs` 提供受控模型轉發與防 SSRF 的 `web_search` / `web_fetch` 上網工具，0.5 秒啟動且大幅節省 RAM。
 
 > 本倉庫不含任何大型權重檔（`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
 
@@ -112,28 +112,22 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
 
 ---
 
-### 步驟 5：建置並啟動 Pi Docker 隔離環境
+### 步驟 5：安裝並啟動 Pi Lite 輕量沙盒（免 Docker，WSL2 + `bwrap`）
 
-1. 建置 Docker 映像（內含 Pi 1.8.0、`python3`、`curl`、受控上網擴充）：
+1. 在 WSL2 Ubuntu 中安裝 Node 22 與 Pi（首次僅需跑一次，純使用者空間、免 `sudo`）：
    ```powershell
-   docker compose -f .\pi-docker\compose.yaml build
+   wsl -d Ubuntu -- bash ./pi-lite/setup-wsl-runtime.sh
    ```
-2. 啟動 192K 模型伺服器並進入 Pi：
+   *(若尚未安裝 `bubblewrap`，請先在 WSL 執行 `sudo apt install -y bubblewrap`。建議於 `%USERPROFILE%\.wslconfig` 設 `memory=1536MB` 節省系統 RAM 給 Basalt。)*
+2. 啟動 192K 模型伺服器並進入 Pi Lite：
    ```powershell
    .\Start-Pi.cmd
    ```
-   - 若只想單獨啟停 `llama-server` 192K（不開 Pi），可直接執行：
-     ```powershell
-     .\scripts\Start-Llama-192K.ps1          # 啟動
-     .\scripts\Start-Llama-192K.ps1 -Stop    # 停止
-     ```
-
-3. **驗證隔離與上網工具**：
+3. **驗證 6 項隔離與上網工具**：
    ```powershell
-   docker compose -f .\pi-docker\compose.yaml up -d --wait gateway
-   docker compose -f .\pi-docker\compose.yaml run --rm --no-deps -T --entrypoint node pi /workspace/pi-docker/verify-isolation.mjs
+   .\Start-Pi.cmd -Verify
    ```
-   預期輸出 `PASS: ... 192K-only gateway, direct network blocked, SSRF blocked, web_search & web_fetch verified`。
+   預期輸出 `ALL_LITE_SANDBOX_CHECKS_PASSED`（確認直連外網阻斷、`/mnt/c/Users` 不可見、`/usr` 唯讀、SSRF 阻斷 403、`web_search` 正常、Basalt 192K 回覆正常）。
 
 ---
 
