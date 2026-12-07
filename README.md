@@ -1,24 +1,23 @@
-# Qwen4-35B-A3B MTP 128K + Pi Docker 隔離沙盒
+# Qwen4-35B-A3B MTP 128K + Pi Lite 隔離沙盒（WSL2 + bwrap，免 Docker）
 
 一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 128K** 推論與代理環境，支援雙後端切換：
 
-- **推薦主力（RTX 50 系列 Blackwell）：Basalt 128K + MTP（NVFP4）**：支援 **131,072 tokens（128K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`120–129 tok/s`**（比 `llama.cpp` 快近 3 倍）。
+- **推薦主力（RTX 50 系列 Blackwell）：Basalt 128K + MTP（NVFP4）**：支援 **131,072 tokens（128K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`127–133 tok/s`**（比 `llama.cpp` 快約 3 倍）。
 - **相容後端（RTX 30/40 系列）：自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 128K `q8_0` KV、Flash Attention、MTP Draft 加速（繁中 `thinking high` 約 `44 tok/s`）與視覺輸入（`mmproj`）。
-- **Pi Lite 輕量安全沙盒（免 Docker、WSL2 + `bwrap`）**：不需安裝 Docker Desktop；透過 `bwrap --unshare-net` 完全斷直連外網、根目錄唯讀、隱藏宿主管個人目錄，並經由 Unix Socket 橋接 `gateway-unix.mjs` 提供受控模型轉發與防 SSRF 的 `web_search` / `web_fetch` 上網工具，0.5 秒啟動且大幅節省 RAM。
+- **Pi Lite 輕量安全沙盒（WSL2 + `bwrap`，免 Docker）**：不需安裝 Docker Desktop；透過 `bwrap --unshare-net --unshare-pid` 完全斷直連外網、根目錄唯讀、隱藏宿主個人目錄，並經由 Unix Socket 橋接 `gateway-unix.mjs` 提供受控模型轉發、防 SSRF 的 `web_search` / `web_fetch`、`git_clone`（限 HTTPS、禁用 hooks、鎖定 workspace）與本機生圖工具，0.5 秒啟動且大幅節省 RAM。
 
-> 本倉庫不含任何大型權重檔（`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
+> 本倉庫不含任何大型權重檔（`*.basalt`、`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
 
 ---
 
 ## 系統需求
 
 - **作業系統**：Windows 10/11（PowerShell 5.1+）
-- **硬體建議**：NVIDIA GPU（CUDA）、建議 16 GB+ VRAM 與 32 GB+ 系統 RAM（可透過 `.env` 調整 `QWEN4_N_CPU_MOE` 分配 MoE 層到 CPU）
+- **硬體建議**：NVIDIA GPU（CUDA）、建議 12 GB+ VRAM 與 32 GB+ 系統 RAM（可透過 `.env` 調整 `BASALT_RESIDENT_BUDGET_GIB` 或 `QWEN4_N_CPU_MOE`）
 - **工具**：
-  - Git、CMake、Ninja、Visual Studio 2022 Build Tools（C++ 桌面開發）
-  - CUDA Toolkit（依你的顯示卡架構設定 `CUDA_ARCH`，例如 RTX 50 系列 `120`、RTX 40 系列 `89`、RTX 30 系列 `86`）
-  - Python 3.10+（建置 MTP GGUF 需要 `numpy`：`pip install numpy`）
-  - Docker Desktop
+  - WSL2（Ubuntu）與 `bubblewrap`（`sudo apt install -y bubblewrap`）
+  - Python 3.12+（Basalt 前端；可用 `uv venv --python 3.12` 建立）
+  - *(僅編譯 `llama.cpp` / `stable-diffusion.cpp` 時需要)* Git、CMake、Ninja、Visual Studio 2022 Build Tools（C++ 桌面開發）、CUDA Toolkit
 
 ---
 
@@ -59,7 +58,7 @@ copy .env.example .env
    .\scripts\Start-Basalt-128K.ps1          # 啟動
    .\scripts\Start-Basalt-128K.ps1 -Stop    # 停止
    ```
-   完成後可直接跳到 **步驟 5** 啟動 Pi Docker！
+   完成後可直接跳到 **步驟 5** 啟動 Pi Lite 輕量沙盒！
 
 ---
 
@@ -118,7 +117,7 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
    ```powershell
    wsl -d Ubuntu -- bash ./pi-lite/setup-wsl-runtime.sh
    ```
-   *(若尚未安裝 `bubblewrap`，請先在 WSL 執行 `sudo apt install -y bubblewrap`。建議於 `%USERPROFILE%\.wslconfig` 設 `memory=1536MB` 節省系統 RAM 給 Basalt。)*
+   *(若尚未安裝 `bubblewrap`，請先在 WSL 執行 `sudo apt install -y bubblewrap`。)*
 2. 啟動 128K 模型伺服器並進入 Pi Lite：
    ```powershell
    .\Start-Pi.cmd
@@ -133,7 +132,7 @@ python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
 
 ### （選用）步驟 6：啟用本機生圖橋接
 
-如果想讓 Pi 透過工具呼叫本機生圖（`Qwen-Image-2.1` 或 `Chroma1-HD`），生圖時會自動暫停 `llama-server` 釋放顯存並在完成後恢復：
+如果想讓 Pi 透過工具呼叫本機生圖（`Qwen-Image-2.1` 或 `Chroma1-HD`），生圖時會自動暫停 Basalt / `llama-server` 釋放顯存並在完成後恢復：
 
 ```powershell
 # 1. 編譯 stable-diffusion.cpp
@@ -158,18 +157,21 @@ python .\scripts\image\download_chroma.py --out .\models\image\chroma
 ├── patches/
 │   ├── llama-cpp-qwen4-loop.patch  # llama.cpp (2ed8d09) Qwen4 Loop/PPL patch
 │   └── UPSTREAM_REFS.md            # 上游倉庫與 commit 紀錄
-├── pi-docker/
-│   ├── Dockerfile / .dockerignore  # Pi 1.8.0 + python3 + curl 隔離映像
-│   ├── compose.yaml                # gateway + internal 隔離網路 + pi 容器
-│   ├── entrypoint.sh               # Pi 啟動腳本（載入受控 web-tools.mjs）
-│   ├── gateway.mjs                 # 128K 模型代理 + 防 SSRF 上網代理 + 生圖轉發
-│   ├── web-tools.mjs               # Pi 擴充工具（web_search / web_fetch / 生圖）
-│   ├── models.json / settings.json # 128K 模型與自動壓縮設定
-│   ├── Start-Pi-Docker.ps1         # 整合啟動腳本
-│   └── verify-isolation.mjs        # 隔離與安全自動化驗證
+├── pi-lite/
+│   ├── setup-wsl-runtime.sh        # 在 WSL 安裝 Node 22、Pi 1.8.0、rg 與 fd
+│   ├── Start-Pi-Lite.ps1           # 隱藏啟動背景推論／生圖服務並進入 bwrap 沙盒
+│   ├── run-pi-bwrap.sh             # bwrap --unshare-net 隔離啟動腳本
+│   ├── gateway-unix.mjs            # 128K 模型代理 + 防 SSRF 上網 / git_clone / 生圖轉發
+│   ├── sock-bridge.mjs             # 沙盒內 Unix Socket 橋接器
+│   ├── wsl-to-win-11441.mjs        # WSL→Windows 本機埠轉發（11441 / 11445）
+│   ├── win-tcp-pipe.cjs            # Windows 端 TCP 管道
+│   ├── web-tools.mjs               # Pi 擴充工具（web_search / web_fetch / git_clone / generate_image）
+│   ├── models.json / settings.json # 128K 模型（5 檔 /think）與自動壓縮設定
+│   └── verify-lite-isolation.mjs   # 6 項隔離與安全自動化驗證
 └── scripts/
+    ├── Start-Basalt-128K.ps1       # 啟停 Basalt NVFP4 128K + MTP（Blackwell 主力）
+    ├── Start-Llama-128K.ps1        # 啟停 llama-server MTP 128K（RTX 30/40 相容備援）
     ├── build-llama-cpp.cmd         # 自動 clone + patch + 編譯 llama.cpp
-    ├── Start-Llama-128K.ps1        # 啟停 llama-server MTP 128K
     ├── model/
     │   ├── source.json             # 主模型 HF 來源與 SHA-256
     │   └── download_qwen4.py       # 斷點續傳下載主模型與 mmproj

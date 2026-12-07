@@ -18,7 +18,7 @@ logs/
 # Logs, runtime state & sessions
 *.log
 *.pid
-.pi-docker/
+.pi-lite/
 sessions/
 outputs/images/
 

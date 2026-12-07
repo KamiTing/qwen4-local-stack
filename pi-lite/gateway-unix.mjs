@@ -17,7 +17,7 @@ const routes = new Map([
 const activeModel = process.env.ACTIVE_MODEL || 'qwen4-mtp:128k';
 
 const WEB_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const WIKI_UA = 'PiDockerWebTool/1.0 (local-assistant)';
+const WIKI_UA = 'PiLiteWebTool/1.0 (local-assistant)';
 const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -517,7 +517,7 @@ const server = http.createServer(async (req, res) => {
         JSON.stringify({
           error: {
             message:
-              'Use the Windows Pi Docker launcher to switch the active model first; this prevents loading both engines into GPU memory.',
+              'Use the Windows Pi Lite launcher to switch the active model first; this prevents loading both engines into GPU memory.',
           },
         }),
       );
