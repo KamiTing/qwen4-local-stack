@@ -1,8 +1,9 @@
 # Qwen4-35B-A3B MTP 192K + Pi Docker 隔離沙盒
 
-一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 192K** 推論與代理環境，包含：
+一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 192K** 推論與代理環境，支援雙後端切換：
 
-- **自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 **196,608 tokens（192K）** 上下文、KV Cache `q8_0` 量化、Flash Attention、MTP Draft 加速與視覺輸入（`mmproj`）。
+- **推薦主力（RTX 50 系列 Blackwell）：Basalt 192K + MTP（NVFP4）**：支援 **196,608 tokens（192K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`120–129 tok/s`**（比 `llama.cpp` 快近 3 倍）。
+- **相容後端（RTX 30/40 系列）：自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 192K `q8_0` KV、Flash Attention、MTP Draft 加速（繁中 `thinking high` 約 `44 tok/s`）與視覺輸入（`mmproj`）。
 - **Pi 1.8.0 Docker 隔離沙盒**：無直連外網、無 `docker.sock`、根檔案系統唯讀，僅掛載指定工作目錄；透過 `gateway` 容器提供受控模型轉發、防 SSRF 的 `web_search` / `web_fetch` 上網工具，以及選用的本機生圖橋接。
 
 > 本倉庫不含任何大型權重檔（`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
@@ -39,7 +40,30 @@ copy .env.example .env
 
 ---
 
-### 步驟 2：編譯已套用 Patch 的 `llama.cpp`
+### 步驟 2A（推薦：RTX 50 系列 Blackwell）：安裝 Basalt 192K + MTP（免編譯）
+
+需求：NVIDIA RTX 50 系列（`sm_120`）、CUDA 13 驅動與工具包、32 GB+ 系統 RAM。
+
+1. 下載官方預編譯 Windows 版 `basalt-v0.7.1-windows-x64.zip`（[jesdga95/basalt releases](https://github.com/jesdga95/basalt/releases)）並解壓至 `.\third_party\basalt\`。
+2. 建立獨立 Python 3.12 虛擬環境（Basalt 前端要求 Python 3.12+）：
+   ```powershell
+   uv venv --python 3.12 .\third_party\basalt\.venv312 --seed
+   .\third_party\basalt\.venv312\Scripts\pip.exe install -r .\third_party\basalt\requirements.txt
+   ```
+3. 下載 `Qwen4-35B-A3B-Uncensored-NVFP4.basalt`（43.0 GiB，內建無審查 NVFP4 主模型＋MTP＋DFlash2＋Vision；LFS SHA-256：`262909db6ae9f1208f942e2c5342b33df2d0e342db55619a126bbf47b1d2165c`）：
+   ```powershell
+   hf download aurel92/Qwen4-35B-A3B-Uncensored-Basalt Qwen4-35B-A3B-Uncensored-NVFP4.basalt --local-dir .\models
+   ```
+4. 確認 `.env` 為 `QWEN4_BACKEND=basalt`、`BASALT_DRAFTER=mtp`、`BASALT_RESIDENT_BUDGET_GIB=10`（12 GB VRAM＋32 GB RAM 實測 0 專家落 SSD、留約 4 GB 空閒 RAM、繁中 `thinking high` 達 `120–129 tok/s`），單獨啟停指令：
+   ```powershell
+   .\scripts\Start-Basalt-192K.ps1          # 啟動
+   .\scripts\Start-Basalt-192K.ps1 -Stop    # 停止
+   ```
+   完成後可直接跳到 **步驟 5** 啟動 Pi Docker！
+
+---
+
+### 步驟 2B（備用：RTX 30/40 系列）：編譯已套用 Patch 的 `llama.cpp`（`.env` 設 `QWEN4_BACKEND=llamacpp`）
 
 執行建置腳本（會自動 clone `ggml-org/llama.cpp@2ed8d09`、套用 `patches/llama-cpp-qwen4-loop.patch` 並編譯 `llama-server`、`llama-quantize`、`llama-cli`）：
 

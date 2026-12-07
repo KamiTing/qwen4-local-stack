@@ -46,8 +46,13 @@ try {
 } catch { }
 if (-not $dockerReady) { throw 'Docker daemon is not running. Start Docker Desktop first.' }
 
-# Start llama-server MTP 192K backend
-& (Join-Path $repoRoot 'scripts\Start-Llama-192K.ps1')
+# Start 192K backend (Basalt NVFP4 for Blackwell, or llama.cpp MTP fallback)
+$backend = if ($env:QWEN4_BACKEND) { $env:QWEN4_BACKEND.ToLower() } else { 'basalt' }
+if ($backend -eq 'basalt') {
+    & (Join-Path $repoRoot 'scripts\Start-Basalt-192K.ps1')
+} else {
+    & (Join-Path $repoRoot 'scripts\Start-Llama-192K.ps1')
+}
 if ($LASTEXITCODE -ne 0) { throw 'Qwen4 MTP 192K server startup failed.' }
 
 # Optional: start local image bridge if enabled

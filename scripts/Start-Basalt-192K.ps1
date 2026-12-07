@@ -1,0 +1,133 @@
+param(
+    [switch]$Stop
+)
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$envFile = Join-Path $repoRoot '.env'
+if (Test-Path $envFile) {
+    foreach ($line in Get-Content $envFile) {
+        $trim = $line.Trim()
+        if (-not $trim -or $trim.StartsWith('#')) { continue }
+        $idx = $trim.IndexOf('=')
+        if ($idx -gt 0) {
+            $k = $trim.Substring(0, $idx).Trim()
+            $v = $trim.Substring($idx + 1).Trim().Trim('"').Trim("'")
+            if (-not [Environment]::GetEnvironmentVariable($k, 'Process')) {
+                [Environment]::SetEnvironmentVariable($k, $v, 'Process')
+            }
+        }
+    }
+}
+
+function Resolve-RepoPath([string]$val, [string]$defaultRel) {
+    $p = if ($val) { $val } else { $defaultRel }
+    if ([System.IO.Path]::IsPathRooted($p)) { return $p }
+    return [System.IO.Path]::GetFullPath((Join-Path $repoRoot $p))
+}
+
+$basaltDir = Resolve-RepoPath $env:BASALT_DIR './third_party/basalt'
+$basaltBin = Join-Path $basaltDir 'bin\basalt.exe'
+$basaltPy  = Resolve-RepoPath $env:BASALT_PY312_SCRIPTS './third_party/basalt/.venv312/Scripts'
+$modelPack = Resolve-RepoPath $env:BASALT_MODEL './models/Qwen4-35B-A3B-Uncensored-NVFP4.basalt'
+
+$port           = if ($env:LLAMA_PORT) { [int]$env:LLAMA_PORT } else { 11441 }
+$ctxSize        = if ($env:QWEN4_CTX_SIZE) { [int]$env:QWEN4_CTX_SIZE } else { 196608 }
+$drafter        = if ($env:BASALT_DRAFTER) { $env:BASALT_DRAFTER } else { 'mtp' }
+$residentBudget = if ($env:BASALT_RESIDENT_BUDGET_GIB) { [int]$env:BASALT_RESIDENT_BUDGET_GIB } else { 10 }
+$poolWorkers    = if ($env:BASALT_POOL_WORKERS) { [int]$env:BASALT_POOL_WORKERS } else { 8 }
+
+$logDir  = Join-Path $repoRoot 'logs'
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+$pidFile = Join-Path $logDir 'basalt-192k.pid'
+$cfgFile = Join-Path $logDir 'basalt-192k.runtime.json'
+$outLog  = Join-Path $logDir 'basalt-192k.out.log'
+$errLog  = Join-Path $logDir 'basalt-192k.err.log'
+
+function Stop-Basalt192K {
+    if (Test-Path $pidFile) {
+        $pidVal = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($pidVal -match '^\d+$') {
+            $proc = Get-Process -Id ([int]$pidVal) -ErrorAction SilentlyContinue
+            if ($proc -and ($proc.ProcessName -in @('basalt', 'python'))) {
+                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+    }
+    Get-CimInstance Win32_Process -Filter "Name='basalt.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.Name -eq 'basalt.exe' -or
+            ($_.Name -eq 'python.exe' -and $_.CommandLine -like '*basalt*' -and $_.CommandLine -like '*server.py*')
+        } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+if ($Stop) {
+    Stop-Basalt192K
+    Write-Host 'Stopped Basalt 192K.'
+    exit 0
+}
+
+$alreadyHealthy = $false
+try {
+    $m = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 2
+    if ($m.data | Where-Object id -eq 'qwen4-mtp:192k') { $alreadyHealthy = $true }
+} catch {}
+
+if (-not $alreadyHealthy) {
+    if (-not (Test-Path $basaltBin)) { throw "basalt.exe not found at $basaltBin. Download basalt-v0.7.1-windows-x64.zip first." }
+    if (-not (Test-Path $modelPack)) { throw "Basalt pack not found at $modelPack. Download aurel92/Qwen4-35B-A3B-Uncensored-Basalt first." }
+    if (-not (Test-Path (Join-Path $basaltPy 'python.exe'))) { throw "Python 3.12+ venv not found at $basaltPy. See README.md." }
+
+    Stop-Basalt192K
+    Start-Sleep -Seconds 1
+
+    $cfgObj = @{
+        version = 2
+        server  = @{
+            host = '127.0.0.1'
+            port = $port
+        }
+        engine  = @{
+            kv                    = 'int8'
+            'max-context'         = $ctxSize
+            'pool-workers'        = $poolWorkers
+            'resident-budget-gib' = $residentBudget
+            drafter               = $drafter
+        }
+        models  = @(
+            @{
+                model         = $modelPack
+                alias         = 'qwen4-mtp:192k'
+                vision        = 'dynamic'
+                'max-running' = 1
+            }
+        )
+    }
+    [System.IO.File]::WriteAllText($cfgFile, ($cfgObj | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
+
+    $env:PATH = "$basaltPy;$env:PATH"
+    $p = Start-Process -FilePath $basaltBin -WorkingDirectory $basaltDir -ArgumentList @(
+        'serve', '--config', $cfgFile
+    ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    Set-Content -Path $pidFile -Value $p.Id -Encoding ascii
+
+    $ready = $false
+    for ($i = 0; $i -lt 120; $i++) {
+        Start-Sleep -Milliseconds 500
+        if ($p.HasExited) { throw "Basalt 192K exited early with code $($p.ExitCode). Check $errLog" }
+        try {
+            $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/v1/models" -TimeoutSec 2
+            if ($r.StatusCode -eq 200) { $ready = $true; break }
+        } catch {}
+    }
+    if (-not $ready) { throw 'Basalt 192K startup timed out.' }
+}
+
+$models = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 5
+if (-not ($models.data | Where-Object id -eq 'qwen4-mtp:192k')) {
+    throw 'Expected qwen4-mtp:192k model unavailable.'
+}
+Write-Host "Basalt 192K ($drafter) ready on http://127.0.0.1:$port (alias: qwen4-mtp:192k)"
