@@ -93,17 +93,19 @@ def detect_and_unload_llm():
 def restore_llm(target):
     if target:
         try:
+            # Never use stderr=subprocess.PIPE here; detached basalt/llama-server inherits the pipe handle
+            # on Windows and causes subprocess.run() to hang until timeout waiting for EOF.
             res = subprocess.run(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script()],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
+                stderr=subprocess.DEVNULL,
                 timeout=180,
                 creationflags=NO_WINDOW,
+                close_fds=True,
             )
             if res.returncode != 0:
-                print(f"[image-bridge] WARNING: restore_llm exited {res.returncode}: {(res.stderr or '').strip()[:300]}", flush=True)
+                print(f"[image-bridge] WARNING: restore_llm exited {res.returncode}", flush=True)
         except Exception as e:
             print(f"[image-bridge] WARNING: restore_llm failed: {e}", flush=True)
 
