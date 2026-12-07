@@ -16,11 +16,18 @@ CHROMA_DIR = IMAGE_MODELS_DIR / "chroma"
 QWEN21_DIR = IMAGE_MODELS_DIR / "qwen-image-2.1"
 OUT_DIR = _resolve("IMAGE_OUT_DIR", "outputs/images")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
+START_BASALT_PS1 = str(REPO_ROOT / "scripts" / "Start-Basalt-192K.ps1")
 START_LLAMA_PS1 = str(REPO_ROOT / "scripts" / "Start-Llama-192K.ps1")
+BACKEND = os.environ.get("QWEN4_BACKEND", "basalt").strip().lower()
 LLAMA_PORT = int(os.environ.get("LLAMA_PORT", "11441"))
 IMAGE_BRIDGE_PORT = int(os.environ.get("IMAGE_BRIDGE_PORT", "11445"))
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 GEN_LOCK = threading.Lock()
+
+
+def _backend_script():
+    return START_LLAMA_PS1 if BACKEND == "llama" else START_BASALT_PS1
 
 
 def http_ok(url, timeout=2):
@@ -32,28 +39,30 @@ def http_ok(url, timeout=2):
 
 
 def detect_and_unload_llm():
-    """Stop llama-server 192K while generating an image to free GPU VRAM, then restore it afterward."""
-    if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
+    """Stop active local LLM (Basalt or llama-server) while generating an image to free GPU VRAM, then restore it afterward."""
+    if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/v1/models") or http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
         subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", START_LLAMA_PS1, "-Stop"],
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script(), "-Stop"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=30,
+            creationflags=NO_WINDOW,
         )
-        time.sleep(1.0)
-        return "mtp192k"
+        time.sleep(1.5)
+        return BACKEND
     return None
 
 
 def restore_llm(target):
-    if target == "mtp192k":
+    if target:
         subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", START_LLAMA_PS1],
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script()],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=180,
+            creationflags=NO_WINDOW,
         )
 
 def round_mult(val, lo, hi, mult, default):
@@ -175,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = time.monotonic()
             prev_llm = detect_and_unload_llm()
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
                 if proc.returncode != 0 or not out_path.exists():
                     tail = (proc.stderr or proc.stdout)[-800:]
                     self.send_json(500, {"error": f"sd-cli failed (code {proc.returncode})", "log": tail})

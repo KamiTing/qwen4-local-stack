@@ -34,6 +34,28 @@ if ($backend -eq 'basalt') {
     & (Join-Path $repoRoot 'scripts\Start-Llama-192K.ps1')
 }
 
+# Auto-start local image generation bridge in background (windowless) if present
+$imgPort = if ($env:IMAGE_BRIDGE_PORT) { [int]$env:IMAGE_BRIDGE_PORT } else { 11445 }
+$imgScript = Join-Path $repoRoot 'scripts\image\image_bridge.py'
+$imgReady = $false
+try {
+    if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true }
+} catch {}
+if (-not $imgReady -and (Test-Path $imgScript)) {
+    $pyExe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
+    if ($pyExe) {
+        $logDir = Join-Path $repoRoot 'logs'
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+        Start-Process -FilePath $pyExe -ArgumentList @($imgScript) -WorkingDirectory $repoRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDir 'image-bridge.out.log') -RedirectStandardError (Join-Path $logDir 'image-bridge.err.log') | Out-Null
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 300
+            try {
+                if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true; break }
+            } catch {}
+        }
+    }
+}
+
 function To-WslPath([string]$winPath) {
     $full = (Resolve-Path $winPath).Path
     return "/mnt/$($full.Substring(0,1).ToLower())$($full.Substring(2).Replace('\','/'))"
