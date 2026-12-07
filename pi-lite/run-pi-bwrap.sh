@@ -47,7 +47,8 @@ INNER_CMD='
 if [ "${1:-}" = "--verify" ]; then
   INNER_CMD+='  /opt/node/bin/node /opt/pi-lite/verify-lite-isolation.mjs'
 else
-  INNER_CMD+='  exec /opt/pi/bin/pi --provider llamacpp --model qwen4-mtp:192k --thinking high "$@"'
+  INNER_CMD+='  mkdir -p /workspace/.pi-lite/sessions
+  exec /opt/pi/bin/pi --agent-dir /home/sandbox/.pi/agent --provider llamacpp --model qwen4-mtp:192k --thinking high --offline --no-extensions -e /opt/pi-lite/web-tools.mjs --no-mcp --no-skills --no-context-files --session-dir /workspace/.pi-lite/sessions --append-system-prompt "The only host workspace mounted here is /workspace. Host paths outside /workspace are unavailable. Direct bash network access is blocked, so use web_search and web_fetch when you need online information." "$@"'
 fi
 
 # Launch Pi inside strict bwrap --unshare-net + read-only root + isolated workspace
