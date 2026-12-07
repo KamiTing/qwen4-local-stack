@@ -60,6 +60,10 @@ function Stop-Llama128K {
     Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -like "*--port $port*" -or $_.CommandLine -like '*qwen4-mtp:128k*' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    for ($w = 0; $w -lt 30; $w++) {
+        if (-not (Get-Process llama-server -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 400
+    }
 }
 
 if ($Stop) {

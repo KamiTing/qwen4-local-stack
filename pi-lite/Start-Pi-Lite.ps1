@@ -26,14 +26,6 @@ if (-not [System.IO.Path]::IsPathRooted($workspaceDir)) {
     $workspaceDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot $workspaceDir))
 }
 
-# Start 128K backend (Basalt NVFP4 for Blackwell, or llama.cpp MTP fallback)
-$backend = if ($env:QWEN4_BACKEND) { $env:QWEN4_BACKEND.ToLower() } else { 'basalt' }
-if ($backend -eq 'basalt') {
-    & (Join-Path $repoRoot 'scripts\Start-Basalt-128K.ps1')
-} else {
-    & (Join-Path $repoRoot 'scripts\Start-Llama-128K.ps1')
-}
-
 # Auto-start local image generation bridge in background (windowless) when ENABLE_IMAGE_BRIDGE=1
 $llamaPort = if ($env:LLAMA_PORT) { [int]$env:LLAMA_PORT } else { 11441 }
 $imgPort = if ($env:IMAGE_BRIDGE_PORT) { [int]$env:IMAGE_BRIDGE_PORT } else { 11445 }
@@ -43,7 +35,8 @@ if ($enableImg) {
     $imgScript = Join-Path $repoRoot 'scripts\image\image_bridge.py'
     $imgReady = $false
     try {
-        if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true }
+        $h = Invoke-RestMethod "http://127.0.0.1:$imgPort/health" -TimeoutSec 2
+        if ($h.ok) { $imgReady = $true }
     } catch {}
     if (-not $imgReady -and (Test-Path $imgScript)) {
         $pyExe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
@@ -54,11 +47,29 @@ if ($enableImg) {
             for ($i = 0; $i -lt 20; $i++) {
                 Start-Sleep -Milliseconds 300
                 try {
-                    if ((Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$imgPort/health" -TimeoutSec 2).StatusCode -eq 200) { $imgReady = $true; break }
+                    $h = Invoke-RestMethod "http://127.0.0.1:$imgPort/health" -TimeoutSec 2
+                    if ($h.ok) { $imgReady = $true; break }
                 } catch {}
             }
         }
     }
+    # If an image generation job is currently holding the GPU, wait for it to finish before starting the LLM
+    for ($i = 0; $i -lt 360; $i++) {
+        try {
+            $h = Invoke-RestMethod "http://127.0.0.1:$imgPort/health" -TimeoutSec 2
+            if (-not $h.busy) { break }
+            if ($i -eq 0) { Write-Host '[Pi-Lite] Waiting for in-progress image generation to finish and release VRAM...' }
+        } catch { break }
+        Start-Sleep -Seconds 1
+    }
+}
+
+# Start 128K backend (Basalt NVFP4 for Blackwell, or llama.cpp MTP fallback)
+$backend = if ($env:QWEN4_BACKEND) { $env:QWEN4_BACKEND.ToLower() } else { 'basalt' }
+if ($backend -eq 'basalt') {
+    & (Join-Path $repoRoot 'scripts\Start-Basalt-128K.ps1')
+} else {
+    & (Join-Path $repoRoot 'scripts\Start-Llama-128K.ps1')
 }
 
 function To-WslPath([string]$winPath) {

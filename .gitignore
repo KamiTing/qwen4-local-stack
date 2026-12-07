@@ -5,6 +5,7 @@ third_party/
 logs/
 
 # Model weights & large binaries
+*.basalt
 *.gguf
 *.safetensors
 *.bin
@@ -14,6 +15,7 @@ logs/
 *.exe
 *.dll
 *.pyd
+*.part
 
 # Logs, runtime state & sessions
 *.log
@@ -21,8 +23,10 @@ logs/
 .pi-lite/
 sessions/
 outputs/images/
+repos/
 
 # Python / Node caches & vendored deps
+.venv/
 __pycache__/
 *.pyc
 router-deps/

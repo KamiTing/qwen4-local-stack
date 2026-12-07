@@ -38,8 +38,38 @@ def http_ok(url, timeout=2):
         return False
 
 
+def wait_port_closed(url, timeout_s=15.0):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if not http_ok(url, timeout=1):
+            return True
+        time.sleep(0.5)
+    return not http_ok(url, timeout=1)
+
+
+def wait_processes_gone(names_csv, timeout_s=15.0):
+    ps_cmd = (
+        f"$deadline = (Get-Date).AddSeconds({int(timeout_s)}); "
+        f"while ((Get-Date) -lt $deadline) {{ "
+        f"  $p = Get-Process {names_csv} -ErrorAction SilentlyContinue; "
+        f"  if (-not $p) {{ exit 0 }}; "
+        f"  Start-Sleep -Milliseconds 400 "
+        f"}}; "
+        f"if (Get-Process {names_csv} -ErrorAction SilentlyContinue) {{ exit 1 }} else {{ exit 0 }}"
+    )
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ps_cmd],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=timeout_s + 5,
+        creationflags=NO_WINDOW,
+    )
+    return res.returncode == 0
+
+
 def detect_and_unload_llm():
-    """Stop active local LLM (Basalt or llama-server) while generating an image to free GPU VRAM, then restore it afterward."""
+    """Stop active local LLM (Basalt or llama-server) and wait for full VRAM/RAM release before generating."""
     if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/v1/models") or http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
         res = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script(), "-Stop"],
@@ -52,6 +82,9 @@ def detect_and_unload_llm():
         )
         if res.returncode != 0:
             raise RuntimeError(f"Failed to stop active LLM backend (exit {res.returncode}): {(res.stderr or '').strip()[:300]}")
+        wait_port_closed(f"http://127.0.0.1:{LLAMA_PORT}/v1/models", timeout_s=15.0)
+        if not wait_processes_gone("basalt,llama-server", timeout_s=15.0):
+            raise RuntimeError("Timed out waiting for basalt / llama-server to release RAM/VRAM")
         time.sleep(1.5)
         return BACKEND
     return None
@@ -98,6 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self.send_json(200, {
                 "ok": True,
+                "busy": GEN_LOCK.locked(),
                 "sd_cli_ready": SD_CLI.exists(),
                 "default_model": "qwen-image-2.1",
                 "available_models": {
