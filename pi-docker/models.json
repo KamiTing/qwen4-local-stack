@@ -38,7 +38,7 @@
             "temperature": 0.7,
             "top_p": 0.8
           },
-          "maxTokens": 8192
+          "maxTokens": 32768
         }
       ],
       "api": "openai-completions",

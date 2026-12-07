@@ -34,7 +34,8 @@ copy .env.example .env
 打開 `.env`，依你的環境調整：
 - `CUDA_ARCH`：改成你的 GPU Compute Capability（例如 RTX 4090 填 `89`，RTX 5090 填 `120`）。
 - `WORKSPACE_DIR`：要掛載給 Pi 作為 `/workspace` 的宿主目錄（預設 `.` 即本倉庫根目錄）。
-- `QWEN4_N_CPU_MOE`：放在 CPU 的 MoE 層數（VRAM 越大可調越小以加速；預設 `34`）。
+- `QWEN4_N_CPU_MOE`：放在 CPU 的 MoE 層數（VRAM 越大可調越小以加速；12 GB VRAM 實測穩跑預設值 `32`，若顯存更緊可調高至 `34`）。
+- 投機解碼預設採 `--spec-type draft-mtp --spec-draft-n-max 1` 搭配 `q8_0` KV Cache（實測在繁中 `thinking high` 場景達 `44+ tok/s`，明顯優於 `n_max=2/3` 與 DFlash2）。
 
 ---
 

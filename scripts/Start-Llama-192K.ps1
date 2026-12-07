@@ -35,7 +35,7 @@ $port       = if ($env:LLAMA_PORT) { $env:LLAMA_PORT } else { '11441' }
 $ctxSize    = if ($env:QWEN4_CTX_SIZE) { $env:QWEN4_CTX_SIZE } else { '196608' }
 $ngl        = if ($env:QWEN4_N_GPU_LAYERS) { $env:QWEN4_N_GPU_LAYERS } else { '99' }
 $ngld       = if ($env:QWEN4_N_GPU_LAYERS_DRAFT) { $env:QWEN4_N_GPU_LAYERS_DRAFT } else { '99' }
-$nCpuMoe    = if ($env:QWEN4_N_CPU_MOE) { $env:QWEN4_N_CPU_MOE } else { '34' }
+$nCpuMoe    = if ($env:QWEN4_N_CPU_MOE) { $env:QWEN4_N_CPU_MOE } else { '32' }
 $loopK      = if ($env:QWEN4_LOOP_K) { $env:QWEN4_LOOP_K } else { '1' }
 $kvType     = if ($env:QWEN4_KV_CACHE_TYPE) { $env:QWEN4_KV_CACHE_TYPE } else { 'q8_0' }
 
