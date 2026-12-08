@@ -30,6 +30,7 @@ $basaltDir = Resolve-RepoPath $env:BASALT_DIR './third_party/basalt'
 $basaltBin = Join-Path $basaltDir 'bin\basalt.exe'
 $basaltPy  = Resolve-RepoPath $env:BASALT_PY312_SCRIPTS './third_party/basalt/.venv312/Scripts'
 $modelPack = Resolve-RepoPath $env:BASALT_MODEL './models/Qwen4-35B-A3B-Uncensored-NVFP4.basalt'
+$langfixBin = if ($env:BASALT_LANGFIX) { Resolve-RepoPath $env:BASALT_LANGFIX '' } else { '' }
 
 $port           = if ($env:LLAMA_PORT) { [int]$env:LLAMA_PORT } else { 11441 }
 $ctxSize        = if ($env:QWEN4_CTX_SIZE) { [int]$env:QWEN4_CTX_SIZE } else { 131072 }
@@ -117,6 +118,10 @@ if (-not $alreadyHealthy) {
     [System.IO.File]::WriteAllText($cfgFile, ($cfgObj | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
 
     $env:PATH = "$basaltPy;$env:PATH"
+    if ($langfixBin) {
+        if (-not (Test-Path $langfixBin)) { throw "BASALT_LANGFIX file not found at $langfixBin." }
+        $env:BASALT_LANGFIX = $langfixBin
+    }
     $p = Start-Process -FilePath $basaltBin -WorkingDirectory $basaltDir -ArgumentList @(
         'serve', '--config', $cfgFile
     ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
@@ -138,4 +143,5 @@ $models = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 5
 if (-not ($models.data | Where-Object id -eq 'qwen4-mtp:128k')) {
     throw 'Expected qwen4-mtp:128k model unavailable.'
 }
-Write-Host "Basalt 128K ($drafter) ready on http://127.0.0.1:$port (alias: qwen4-mtp:128k)"
+$lfTag = if ($langfixBin) { ', langfix=on' } else { '' }
+Write-Host "Basalt 128K ($drafter$lfTag) ready on http://127.0.0.1:$port (alias: qwen4-mtp:128k)"
