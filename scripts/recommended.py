@@ -24,18 +24,18 @@ SAMPLER = ROOT / "backends/basalt/0.9.0/adaptive-v3.patch"
 NATIVE = SAMPLER.with_name("langfix-v4-090.patch")
 
 
-def check(path, key):
+def check(path, key, expected=None):
     print("Verifying", path, flush=True)
     with path.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    if digest != LOCK["sha256"][key]:
+    if digest != (expected or LOCK["sha256"][key]):
         raise SystemExit(f"SHA256 mismatch: {path} ({digest}). Keep it separate and retry.")
     return path
 
 
-def fetch(url, path, size=None):
+def fetch(url, path, size=None, *, expected=None):
     if path.exists():
-        return check(path, path.name)
+        return check(path, path.name, expected)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(path.suffix + ".part")
     have = part.stat().st_size if part.exists() else 0
@@ -45,7 +45,7 @@ def fetch(url, path, size=None):
         subprocess.run(["curl.exe", "-q", "--proto", "=https", "--proto-redir", "=https",
                         "--fail", "--location", "--retry", "3", "--continue-at", "-",
                         "--output", part, url], check=True)
-    check(part, path.name)
+    check(part, path.name, expected)
     part.rename(path)
     return path
 

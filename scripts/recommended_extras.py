@@ -156,9 +156,10 @@ def install_portable():
     if not (dest / launcher).is_file():
         raise FileNotFoundError("Incomplete portable installation. Existing files retained.")
     print("COMFY_PORTABLE_OK", dest / launcher)
+    return dest / launcher.parent / "ComfyUI"
 
 
-def enable_images(path, clipboard, comfy):
+def enable_images(path, clipboard, comfy, recipe=None):
     old = path.read_bytes()
     lines = old.decode("utf-8-sig").splitlines(keepends=True)
     indexes = {}
@@ -184,6 +185,8 @@ def enable_images(path, clipboard, comfy):
     updates["EXTRA_FEATURES"] = ",".join(extra)
     if comfy:
         updates["IMAGE_ENGINE"] = "comfy"
+        if recipe:
+            updates["IMAGE_RECIPE"] = recipe
         if values.get("IMAGE_ENGINE") != "comfy":
             updates["IMAGE_SWAP"] = "0"
     for key, value in updates.items():
@@ -195,18 +198,29 @@ def enable_images(path, clipboard, comfy):
 
 def main():
     ap = argparse.ArgumentParser()
-    for name in ("rio", "clipboard", "comfy", "portable"):
+    for name in ("rio", "clipboard", "comfy", "portable", "image-pack", "adult", "sd-weights"):
         ap.add_argument("--" + name, action="store_true")
+    ap.add_argument("--comfy-dir", type=Path)
     args = ap.parse_args()
+    if args.adult and not args.image_pack:
+        ap.error("--adult requires --image-pack")
+    if args.image_pack and bool(args.portable) == bool(args.comfy_dir):
+        ap.error("--image-pack needs exactly one of --portable or --comfy-dir")
     config = ROOT / "config/recommended.local.env"
-    if (args.portable or args.comfy or args.clipboard) and not config.is_file():
+    if (args.portable or args.comfy or args.clipboard or args.image_pack) and not config.is_file():
         raise SystemExit("No Recommended settings file found.")
     if args.rio:
         setup_rio()
-    if args.portable:
-        install_portable()
-    if args.clipboard or args.comfy or args.portable:
-        enable_images(config, args.clipboard, args.comfy or args.portable)
+    target = install_portable() if args.portable else args.comfy_dir
+    recipe = None
+    if args.image_pack:
+        from image_pack import install_pack
+        recipe = install_pack(target, args.adult)
+    if args.clipboard or args.comfy or args.portable or args.image_pack:
+        enable_images(config, args.clipboard, args.comfy or args.portable or args.image_pack, recipe)
+    if args.sd_weights:
+        from image_pack import install_sd
+        install_sd()
 
 
 if __name__ == "__main__":

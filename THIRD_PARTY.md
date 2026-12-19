@@ -1,5 +1,7 @@
 # 第三方元件
 
+[生圖模型與 LoRA 來源清單](docs/image-pack.md) 列出每個上游及成人向選配。安裝器按 [固定版本、大小與 SHA-256](config/image-pack.lock.json) 從原站取得檔案。權重與衍生作品的使用條件依各來源規定，本倉庫授權不涵蓋這些權重。
+
 主倉沿用 [MIT 授權](LICENSE)。下列工具和資料的上游授權另計。安裝前檢視來源及使用限制，尤其是模型、資料與第三方節點。
 
 - [Pi 1.8.0](https://www.npmjs.com/package/@earendil-works/pi-coding-agent/v/1.8.0)、[Node.js 22](https://nodejs.org/dist/latest-v22.x/)、[Bubblewrap](https://github.com/containers/bubblewrap)、[ripgrep](https://github.com/BurntSushi/ripgrep)、[fd](https://github.com/sharkdp/fd) 分別由安裝器、系統套件或使用者提供。

@@ -168,7 +168,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -CheckBri
 
 新版 Recommended 預設補齊 Rio 和 Sarasa Term TC 四種字型並合併 [Rio 建議設定](docs/addons.md#rio-建議設定)。執行前說明同帳號其他 Rio 視窗也會套用，請使用者儲存工作。要保留原外觀就加 `-SkipRio`。單獨補裝可用 `-Recommended -RioOnly`。確認 `RIO_OK`，有修改時記下備份位置，勿以整份範本覆寫。以 `Start-Recommended.cmd` 驗收注音組字、中文對齊與單分頁顯示。
 
-依 [圖像選項](docs/recommended.md#終端與圖像選項) 區分顯圖、視覺推理、剪貼簿與生圖。後兩項須明確選用。既有安裝加 `-UseSettings` 保留本機設定。已有 ComfyUI 用 `-WithComfyUI`，只有明確需要下載約 2 GB NVIDIA 版才用 `-InstallComfyUI`。使用者自行提供生圖權重，未確認獨佔時保留 `IMAGE_SWAP=0`。不得用私人剪貼簿或對話當測資。
+依 [圖像選項](docs/recommended.md#終端與圖像選項) 區分顯圖、視覺推理、剪貼簿與生圖。後兩項須明確選用。既有安裝加 `-UseSettings` 保留本機設定。已有完整 ComfyUI 用 `-WithComfyUI`，只需要下載約 2 GB NVIDIA 程式時才用 `-InstallComfyUI`。未確認獨佔時保留 `IMAGE_SWAP=0`。不得用私人剪貼簿或對話當測資。
+
+使用者要求安裝生圖模型時，先讀 [模型包手冊](docs/image-pack.md)。`-WithImagePack` 搭配現有 `-ComfyUIDir` 可沿用檔案，未指定目錄將下載免安裝版。先確認磁碟空間及下載範圍。僅在明確選用時加入 `-WithAdultLoras` 或 `-WithSdWeights`。遇登入限制請使用者從原站取得權重，禁止發布登入資料。安裝後記錄 `IMAGE_PACK_OK` 的路徑與先前設定備份。安裝完成與真實生圖分開回報。實測前先確認無進行中的模型任務。參考圖片會在 ComfyUI 的 input 留下副本。
 
 修改 .env 後先跑 `install.ps1 -Plan`。確認新增權限，重跑 `install.ps1` 和 `Start-Pi.ps1 -Smoke`。組合可用逗號連接。`EXTRA_FEATURES` 追加功能，`DISABLE_FEATURES` 優先排除。選項與安裝方式見 [addons 指南](docs/addons.md)。恢復 base 時清空額外選項，再重開 Pi。已下載的工具及工作檔保留。
 

@@ -15,7 +15,9 @@
 
 **終端與圖片**　完整安裝會補齊 Rio、Sarasa Term TC 四種字型並套用 [繁中外觀](docs/addons.md#rio-建議設定)。這會影響同一帳號的 Rio 視窗。有變動時先備份，再合併建議值並保留其他偏好。要保留現有外觀請執行 `Install-Recommended.cmd -SkipRio`。
 
-預設支援終端顯圖與 Qwen 看圖。需要剪貼簿貼圖可加 `-WithClipboard`，已有 ComfyUI 可加 `-WithComfyUI`，需要下載 NVIDIA 免安裝版可改加 `-InstallComfyUI`。生圖權重另備。詳見 [選項與既有環境加裝](docs/recommended.md#終端與圖像選項)。
+預設支援終端顯圖與 Qwen 看圖。需要剪貼簿貼圖可加 `-WithClipboard`。只接已有 ComfyUI 用 `-WithComfyUI`，只補裝生圖程式用 `-InstallComfyUI`。詳見 [終端與圖像選項](docs/recommended.md#終端與圖像選項)。
+
+**[一鍵生圖模型包](docs/image-pack.md)**　已安裝 Recommended 可執行 `.\Install-Recommended.cmd -UseSettings -WithImagePack`。包含 ComfyUI、Qwen Image 2.1 INT8、文字編碼器、VAE、Turbo、PoseStudio 及四套 API 工作流。現有 ComfyUI 請加 `-ComfyUIDir 'D:\AI\ComfyUI'`。首次下載模型約 17.94 GB，免安裝版另約 2.06 GB。成人向 LoRA 只在另加 `-WithAdultLoras` 時下載。權重由原站提供，部分需登入。
 
 **[詳細安裝與自行編譯](docs/recommended.md)** · [GitHub Releases 與校驗檔](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v3.0.0) · [版本鎖定檔](config/recommended.lock.json)
 
@@ -51,7 +53,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 | `recommended` | base 加 Rio 優先、終端圖片顯示 | 用 `-Recommended` 安裝受管引擎和模型 |
 | `daily` | 加入 Rio、圖片顯示、剪貼簿、網頁、Git 和靜態網頁截圖 | Rio 可選，瀏覽器另下載 Chromium |
 | `analysis` | 加入授權檔案的靜態檢視與報告 | Ghidra、Corvus、JDK，由安裝程式核對雜湊 |
-| `illustration` | 加入圖片顯示與圖像橋接 | sd-cli 或已運作的 ComfyUI、使用者提供的權重 |
+| `illustration` | 加入圖片顯示與圖像橋接 | 手動準備 sd-cli 或 ComfyUI 與權重，Recommended 也可用模型包 |
 | `lab` | 使用外部實驗服務，沿用 base 隔離 | 自行準備 [Basalt 0.7.3](experiments/basalt/0.7.3/README.md) |
 
 功能可組合，例如 `PROFILE=daily,analysis`。`DISABLE_FEATURES=browser,clipboard` 可取消個別權限。設定檔只選功能，後端和補丁要獨立指定。`lab` 與 `daily` 互斥。

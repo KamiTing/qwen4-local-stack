@@ -42,6 +42,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommend
 | `-WithClipboard` | 開啟 `/pic`、Alt+V，允許 Pi 工作環境內的程式讀取 Windows 剪貼簿圖片。圖片存入工作區的 `outputs/images` |
 | `-WithComfyUI` | 連接現有本機 ComfyUI，啟用 `generate_image`，不另外下載程式 |
 | `-InstallComfyUI` | 下載並解壓 NVIDIA 免安裝版，啟用同一個生圖工具。約 2.06 GB，下載後另預留 12 GiB 解壓空間。與上一項二選一 |
+| `-WithImagePack` | 安裝 [生圖模型包](image-pack.md)、三個一般 LoRA 和四個工作流。未指定 `-ComfyUIDir` 會一併安裝 NVIDIA 免安裝版 |
+| `-ComfyUIDir` | 搭配模型包，指定現有 ComfyUI 的根目錄，符合雜湊的權重直接沿用 |
+| `-WithAdultLoras` | 僅搭配模型包加裝四個成人向 LoRA，預設不開啟 |
+| `-WithSdWeights` | 獨立下載 sd-cli 的兩個 GGUF 和 VAE，不切換生圖引擎 |
 
 終端顯圖（`/images`、`/big`）及 Qwen 圖片理解預設可用。可把圖片放進工作區的 `projects`，在 Pi 請模型讀取 `/workspace/projects/test.png` 並描述內容。這不需要剪貼簿或 ComfyUI。兩種額外權限預設關閉。
 
@@ -180,6 +184,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Basalt-1
 4. 要切回 V2，停止 V3 與同版的圖片橋接服務，從保留的原目錄啟動舊版。也可另行下載 [V2 安裝包](https://github.com/KamiTing/qwen4-local-stack/archive/refs/tags/recommended-v1.0.0.zip)，在獨立目錄執行舊版安裝命令，沿用同一份模型，再開該目錄的 `Start-Recommended.cmd`。不要把舊版 exe 複製進新版服務樹。舊版不含 PR #3015 的修復。
 
 ## Recommended 與 ComfyUI
+
+需要一併安裝權重、LoRA 與工作流時，請改用 [模型包選項](image-pack.md)。以下說明適用於自行準備權重的使用者。
 
 選擇 `-InstallComfyUI` 時，完成後從 `third_party\recommended-v3\comfy-0.49.0\ComfyUI_windows_portable` 開啟 `run_nvidia_gpu.bat`。安裝器不會自動執行它，也不下載生圖權重、LoRA 或第三方節點。若使用 `-WithComfyUI`，直接啟動自己的 ComfyUI。請先依 [配方說明](addons.md#comfyui-與-lora) 準備模型，確認服務僅供本機使用。首次啟用預設 `IMAGE_SWAP=0`。生圖前會查詢 `/object_info`，缺少節點、配方中的模型或 LoRA 時會在卸載 Qwen 前報錯。
 

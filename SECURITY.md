@@ -1,5 +1,7 @@
 # 資料與授權邊界
 
+選用生圖工作流後，Pi 在工作環境內讀取使用者指定的圖片，將圖片內容經本機橋接程式交給 ComfyUI。參考圖會保留在 ComfyUI 的 input，成圖會保留在 output 和工作區。請只選擇可交給此服務的素材。使用自有 ComfyUI 時，請確認節點、模型路徑和服務都可信。
+
 本專案假設使用者信任本倉程式、Windows 帳號和 WSL 主機。請在專用工作區操作。Bubblewrap 的隔離範圍限於內部程序，不涵蓋主機端的 Node、PowerShell、瀏覽器、影像服務或 GPU 後端。
 
 - 工作區的 `projects`、`outputs`、`.pi-lite/sessions` 和 `.pi-lite/skills` 可寫。Pi 內技能對應 `/workspace/.agents/skills`。可寫也代表可刪除。讀入的技能能影響之後的行為。

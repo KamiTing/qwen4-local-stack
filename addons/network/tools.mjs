@@ -5,6 +5,17 @@ import { Type } from "typebox";
 const GATEWAY_BASE = process.env.PI_WEB_GATEWAY_URL || "http://127.0.0.1:8080";
 const STOP_BASALT_FLAG = "/workspace/.pi-lite/stop-basalt.flag";
 
+// Resolve only inside Pi. Never ask the Windows bridge to open a supplied path.
+function referenceImage(file) {
+  const resolved = fs.realpathSync(file);
+  if (!["/workspace/projects/", "/workspace/outputs/images/"].some(p => resolved.startsWith(p))) {
+    throw new Error("Use a reference in /workspace/projects or /workspace/outputs/images");
+  }
+  const stat = fs.statSync(resolved);
+  if (!stat.isFile() || stat.size > 12 * 1024 * 1024) throw new Error("Use a regular image up to 12 MiB");
+  return fs.readFileSync(resolved).toString("base64");
+}
+
 function postGateway(reqPath, payload, signal, timeoutMs = 900000) {
   return new Promise((resolve, reject) => {
     const url = new URL(`${GATEWAY_BASE}${reqPath}`);
@@ -225,10 +236,22 @@ export default function webToolsExtension(pi) {
     }
   });
   if(has("image")) pi.registerTool({
-    name:"generate_image",label:"Generate image",description:"Create a local image in outputs/images with the configured engine.",
-    parameters:Type.Object({prompt:Type.String(),width:Type.Optional(Type.Integer()),height:Type.Optional(Type.Integer()),seed:Type.Optional(Type.Integer()),steps:Type.Optional(Type.Integer())}),
+    name:"generate_image",label:"Generate image",description:"Create an image in outputs/images. With the Qwen image pack use standard, turbo, edit (input_image), or pose (input_image and pose_image). References are copied to local ComfyUI input. Only use user-selected references.",
+    parameters:Type.Object({
+      prompt:Type.String(),width:Type.Optional(Type.Integer()),height:Type.Optional(Type.Integer()),
+      seed:Type.Optional(Type.Integer()),steps:Type.Optional(Type.Integer({minimum:4,maximum:50})),
+      workflow:Type.Optional(Type.Union(["standard","turbo","edit","pose"].map(x=>Type.Literal(x)))),
+      input_image:Type.Optional(Type.String({description:"Workspace PNG/JPEG/WebP under projects or outputs/images"})),
+      pose_image:Type.Optional(Type.String({description:"Second workspace reference for pose only"})),
+      negative_prompt:Type.Optional(Type.String()),
+      loras:Type.Optional(Type.Array(Type.String(),{maxItems:7,description:"Override preset with ordered installed aliases, e.g. turbo, pose3, pose11. Omit to use preset."})),
+      lora_strength:Type.Optional(Type.Number({minimum:0,maximum:2}))
+    }),
     async execute(id,args,signal){
-      const result=await postGateway("/image/generate",args,signal);
+      const {input_image,pose_image,...payload}=args;
+      if(input_image) payload.input_data=referenceImage(input_image);
+      if(pose_image) payload.pose_data=referenceImage(pose_image);
+      const result=await postGateway("/image/generate",payload,signal);
       return {content:[{type:"text",text:result.workspace_path||JSON.stringify(result)}],details:result};
     }
   });

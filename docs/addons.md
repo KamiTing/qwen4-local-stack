@@ -25,7 +25,7 @@ DISABLE_FEATURES=browser,clipboard
 | `git-clone` | WSL 需 Git。僅接受 GitHub、GitLab、Hugging Face 的公開 HTTPS URL，放到 `repos/incoming`。Pi 內唯讀，要改請先複製到 `projects` |
 | `browser` | 安裝 Playwright 與 Chromium。對單一公開 HTML 頁面製作靜態截圖到 `outputs/browser`。不沿用登入狀態，不執行頁面腳本，不載入子資源。請提供最終網址 |
 | `static-analysis` | Linux 靜態分析與報告，資料位於 `outputs/static-analysis` |
-| `image` | Windows 本機生圖服務，使用者需另備權重 |
+| `image` | Windows 本機生圖服務，可用 [Recommended 模型包](image-pack.md) 或自備權重 |
 
 ## Rio 建議設定
 
@@ -92,9 +92,11 @@ python.exe .\scripts\image\download_qwen_image21.py --out .\models\image\qwen-im
 
 ### ComfyUI 與 LoRA
 
+Recommended 使用者可直接 [加裝 Qwen Image 2.1 模型及工作流](image-pack.md)，支援一般與加速文生圖、單圖編輯、雙圖姿勢參考。下列手動配方僅供文字生圖。
+
 此配方適用本機已運作的 ComfyUI 文字生圖。請先依 [ComfyUI 上游](https://github.com/Comfy-Org/ComfyUI) 安裝，確認 `127.0.0.1:8188` 可用，以及 `/object_info` 列有 `TextEncodeQwenImage21`、`LoraLoaderModelOnly` 等所需節點。缺少自訂節點時先審查來源與相容版本。此倉不自動執行第三方自訂節點的安裝器。
 
 1. 將自備的 UNet、CLIP、VAE 分別放入 ComfyUI 的 `models/diffusion_models`、`models/text_encoders` 和 `models/vae`。先讓 ComfyUI 能辨識檔名。
 2. 複製 `recipes/lora/qwen21.json` 為 `recipes/lora/qwen21.local.json`。在 .env 設 `IMAGE_ENGINE=comfy`、`IMAGE_RECIPE=./recipes/lora/qwen21.local.json`。配方的前三個檔名必須符合節點清單。
 3. 先以空的 `loras` 測試。之後把選定權重放入 ComfyUI 的 `models/loras`。配方可填 `"loras": ["first.safetensors", "second.safetensors"]`。按陣列順序串接，同用 `strength`，範圍為 0 到 2。步數由工具輸入，限制 4 到 50。私有設定檔、圖片及權重不提交。
-4. 啟動 Pi，要求生成一張簡單的靜物測試圖，檢查工作區 `outputs/images`。目前公開橋接支援文字生圖。圖片編輯、人物姿勢圖庫和使用者的私人提示需另行整合。
+4. 啟動 Pi，要求生成一張簡單的靜物測試圖，檢查工作區 `outputs/images`。私人提示與姿勢圖庫不在安裝內容內。

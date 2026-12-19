@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Not found"})
             return
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > 256 * 1024:
+        if length <= 0 or length > 33 * 1024 * 1024:
             self.send_json(400, {"error": "Invalid body length"})
             return
         try:
@@ -143,6 +143,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": f"Invalid JSON: {e}"})
             return
 
+        if not isinstance(body, dict):
+            self.send_json(400, {"error": "Expected a JSON object"})
+            return
+        if os.environ.get("IMAGE_ENGINE") != "comfy" and any(
+            k in body for k in ("workflow", "input_data", "pose_data", "loras", "lora_strength")
+        ):
+            self.send_json(400, {"error": "These options require the ComfyUI image pack"})
+            return
         prompt = str(body.get("prompt", "")).strip()
         if not prompt:
             self.send_json(400, {"error": "Missing required 'prompt'"})
@@ -219,7 +227,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if os.environ.get("IMAGE_ENGINE") == "comfy":
                     from comfy import preflight, render
-                    recipe = preflight()
+                    recipe = preflight(body)
+                    steps = max(4, min(50, int(body.get("steps", recipe.get("steps", 20)))))
+                    cfg = float(recipe.get("cfg", 1.0))
                 prev_llm = detect_and_unload_llm()
             except Exception as e:
                 self.send_json(500, {"error": str(e)})
@@ -227,9 +237,8 @@ class Handler(BaseHTTPRequestHandler):
             error = None
             try:
                 if os.environ.get("IMAGE_ENGINE") == "comfy":
-                    render(out_path, prompt, width, height, seed, int(body.get("steps", 20)), recipe)
+                    render(out_path, prompt, width, height, seed, steps, recipe)
                     model_key, model_label = "comfy", "ComfyUI"
-                    steps = max(4,min(50,int(body.get("steps",20))))
                     proc = subprocess.CompletedProcess([],0)
                 else:
                     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)

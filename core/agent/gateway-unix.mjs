@@ -610,7 +610,7 @@ const server = http.createServer(async (req, res) => {
   if(req.method==='GET' && req.url==='/image/clipboard') return clipboard(res);
   if (req.method === 'POST' && req.url === '/image/generate') {
     try {
-      const body = await readJsonBody(req, 256 * 1024);
+      const body = await readJsonBody(req, 33 * 1024 * 1024);
       const data = Buffer.from(JSON.stringify(body));
       const upstream = http.request(
         {

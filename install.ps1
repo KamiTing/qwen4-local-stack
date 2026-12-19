@@ -1,8 +1,23 @@
 param([switch]$Plan,[switch]$Recommended,[switch]$BuildFromSource,[switch]$EngineOnly,[switch]$UseSettings,
     [switch]$SkipRio,[switch]$RioOnly,[switch]$WithClipboard,[switch]$WithComfyUI,[switch]$InstallComfyUI,
+    [switch]$WithImagePack,[switch]$WithAdultLoras,[switch]$WithSdWeights,[string]$ComfyUIDir,
     [string]$ModelPath,[string]$Python,[ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$Distro='Ubuntu')
 $ErrorActionPreference='Stop'
-$imageOptions=$WithClipboard -or $WithComfyUI -or $InstallComfyUI
+if (($WithAdultLoras -or $ComfyUIDir) -and !$WithImagePack) {throw 'Use -WithImagePack with -ComfyUIDir or -WithAdultLoras.'}
+if ($WithImagePack) {
+    if ($ComfyUIDir) {
+        if ($InstallComfyUI) {throw 'Choose a local ComfyUI directory or a new portable installation.'}
+        $ComfyUIDir=(Resolve-Path -LiteralPath $ComfyUIDir -ErrorAction Stop).Path
+        if (!(Test-Path -LiteralPath (Join-Path $ComfyUIDir 'main.py') -PathType Leaf)) {throw 'Specify the ComfyUI root containing main.py.'}
+        $WithComfyUI=$true
+    } elseif ($WithComfyUI) {
+        throw 'Provide -ComfyUIDir for existing ComfyUI. The API cannot identify its local model directory.'
+    } else {$InstallComfyUI=$true}
+    Write-Host 'Qwen Image 2.1 INT8 + Qwen3-VL + VAE + Turbo + PoseStudio + workflows (~17.94 GB if missing).'
+    if ($WithAdultLoras) {Write-Host 'Opt-in: four additional adult LoRAs (~0.89 GB). Some upstream downloads require login.'}
+}
+if ($WithSdWeights) {Write-Host 'Separate sd-cli GGUF and VAE weights (~13.60 GB). No renderer switch.'}
+$imageOptions=$WithClipboard -or $WithComfyUI -or $InstallComfyUI -or $WithSdWeights
 if (($imageOptions -or $SkipRio -or $RioOnly) -and (!$Recommended -or $EngineOnly)) {
     throw 'Terminal and image options require -Recommended without -EngineOnly.'
 }
@@ -18,7 +33,7 @@ $setupRio=$Recommended -and !$UseSettings -and !$EngineOnly -and !$SkipRio
 if ($setupRio) {Write-Host 'Rio: reuse or install x64 MSI + Sarasa Term TC (~78 MB if missing). Back up and merge user config. -SkipRio to opt out.'}
 if ($WithClipboard) {Write-Host 'Opt-in: Windows clipboard image access from Pi (/pic, Alt+V).'}
 if ($InstallComfyUI) {Write-Host 'Opt-in: ComfyUI NVIDIA portable (~2.06 GB, allow 12 GiB for extraction).'}
-if ($WithComfyUI -or $InstallComfyUI) {Write-Host 'ComfyUI bridge: 127.0.0.1:8188. Start ComfyUI separately with your own image weights.'}
+if ($WithComfyUI -or $InstallComfyUI) {Write-Host 'ComfyUI bridge: 127.0.0.1:8188. Start ComfyUI separately after installing weights.'}
 if ($Recommended -and !$Plan -and (!$UseSettings -or $imageOptions) -and !$Python) {
     $uv=Join-Path $env:APPDATA 'uv\python\cpython-3.12-windows-x86_64-none\python.exe'
     if(Test-Path -LiteralPath $uv){$Python=$uv}
@@ -71,6 +86,10 @@ if (!$Plan -and ($setupRio -or $imageOptions)) {
     if ($WithClipboard) {$extras+='--clipboard'}
     if ($WithComfyUI) {$extras+='--comfy'}
     if ($InstallComfyUI) {$extras+='--portable'}
+    if ($WithImagePack) {$extras+='--image-pack'}
+    if ($ComfyUIDir) {$extras+=@('--comfy-dir',$ComfyUIDir)}
+    if ($WithAdultLoras) {$extras+='--adult'}
+    if ($WithSdWeights) {$extras+='--sd-weights'}
     & $Python @extras
     if ($LASTEXITCODE) {throw 'Recommended extras failed. See docs/addons.md.'}
 }
@@ -92,5 +111,5 @@ Write-Host 'Installation checked. No model was started.'
 if ($Recommended) {
     Write-Host 'Ready. Use Start-Recommended.cmd to launch Pi.'
     if ('clipboard' -notin $features) {Write-Host 'Optional clipboard images: Install-Recommended.cmd -UseSettings -WithClipboard'}
-    if ('image' -notin $features) {Write-Host 'Optional generation: Install-Recommended.cmd -UseSettings -WithComfyUI (existing) or -InstallComfyUI (download)'}
+    if ('image' -notin $features) {Write-Host 'Optional image models + ComfyUI: Install-Recommended.cmd -UseSettings -WithImagePack (see docs/image-pack.md)'}
 }
