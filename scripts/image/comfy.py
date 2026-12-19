@@ -36,8 +36,28 @@ def graph(recipe, prompt, width, height, seed, steps):
     return wf
 
 
-def render(dest, prompt, width, height, seed, steps):
+def preflight():
+    """Fail before touching the text model when a local generation dependency is absent."""
     recipe = json.loads(Path(os.environ['IMAGE_RECIPE']).read_text('utf-8-sig'))
+    workflow = graph(recipe, 'check', 512, 512, 1, 8)
+    with urllib.request.urlopen(BASE + '/object_info', timeout=15) as reply:
+        nodes = json.load(reply)
+    missing = sorted({item['class_type'] for item in workflow.values()} - nodes.keys())
+    if missing:
+        raise RuntimeError("Missing ComfyUI nodes: " + ", ".join(missing))
+    for item in workflow.values():
+        kind = item['class_type']
+        for key in ('unet_name', 'clip_name', 'vae_name', 'lora_name'):
+            if key not in item['inputs']:
+                continue
+            spec = nodes[kind]['input']['required'][key]
+            choices = spec[0] if isinstance(spec[0], list) else spec[1].get('options', [])
+            if item['inputs'][key] not in choices:
+                raise RuntimeError(f"ComfyUI {kind} does not list {item['inputs'][key]}")
+    return recipe
+
+
+def render(dest, prompt, width, height, seed, steps, recipe):
     payload = json.dumps({'prompt': graph(recipe,prompt,width,height,seed,steps)}).encode()
     req = urllib.request.Request(BASE+'/prompt', data=payload, headers={'Content-Type':'application/json'})
     with urllib.request.urlopen(req, timeout=20) as reply:

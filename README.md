@@ -6,14 +6,16 @@
 
 ## Recommended 一鍵安裝
 
-適用於 Windows x64、WSL2 Ubuntu、NVIDIA sm_120 和 CUDA 13。先完成 [環境準備](docs/recommended.md#第一次安裝)，下載 [版本原始碼](https://github.com/KamiTing/qwen4-local-stack/archive/refs/tags/recommended-v3.0.0.zip) 並解壓，或使用 Git clone。
+適用於 Windows x64、WSL2 Ubuntu、NVIDIA sm_120 和 CUDA 13。先完成 [環境準備](docs/recommended.md#第一次安裝)，下載 [最新安裝程式與原始碼](https://github.com/KamiTing/qwen4-local-stack/archive/refs/heads/main.zip) 並解壓，或使用 Git clone。舊版 `recommended-v3.0.0` 仍提供引擎，其原始碼包尚未整合下列終端安裝功能。
 
 1. 雙擊 [Install-Recommended.cmd](Install-Recommended.cmd)。自動安裝 Basalt 0.9.0、LangFix V4、Adaptive Reasoning Sampler V3 與 Pi。缺少模型時會下載約 **43 GiB** 的 Qwen4-35B-A3B-Uncensored NVFP4。
 2. 通過檢查後雙擊 [Start-Recommended.cmd](Start-Recommended.cmd)。預設 **128K、INT8 KV、MTP、xhigh**。原本 `.env` 與 `Start-Pi.cmd` 可繼續使用。
 
 已有權重可用 `-ModelPath`。想自己編譯可用 `-BuildFromSource`，也提供手動 CMake 步驟。
 
-想沿用本機的繁中終端外觀，請參考 [Rio 建議設定](docs/addons.md#rio-建議設定) · [直接下載設定範本](https://raw.githubusercontent.com/KamiTing/qwen4-local-stack/main/addons/terminal/rio.example.toml)。Recommended 會優先使用已安裝的 Rio，保留你的個人設定。
+**終端與圖片**　完整安裝會補齊 Rio、Sarasa Term TC 四種字型並套用 [繁中外觀](docs/addons.md#rio-建議設定)。這會影響同一帳號的 Rio 視窗。有變動時先備份，再合併建議值並保留其他偏好。要保留現有外觀請執行 `Install-Recommended.cmd -SkipRio`。
+
+預設支援終端顯圖與 Qwen 看圖。需要剪貼簿貼圖可加 `-WithClipboard`，已有 ComfyUI 可加 `-WithComfyUI`，需要下載 NVIDIA 免安裝版可改加 `-InstallComfyUI`。生圖權重另備。詳見 [選項與既有環境加裝](docs/recommended.md#終端與圖像選項)。
 
 **[詳細安裝與自行編譯](docs/recommended.md)** · [GitHub Releases 與校驗檔](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v3.0.0) · [版本鎖定檔](config/recommended.lock.json)
 

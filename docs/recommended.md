@@ -15,7 +15,7 @@ py -3.12 -V
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommended -Plan
 ```
 
-**預編譯版**　雙擊 `Install-Recommended.cmd`。等待 `ENGINE_OK`、`SANDBOX_OK`、`PI_RPC_OK` 全部通過，雙擊 `Start-Recommended.cmd`。已安裝 Rio 時優先用它，否則沿用目前終端。安裝時不啟動模型。`-Plan` 只列計畫，`-EngineOnly` 可先裝引擎和 Python 環境，略過模型與 WSL。以下三種安裝方式擇一。
+**預編譯版**　先儲存工作並關閉 Rio。雙擊 `Install-Recommended.cmd`。等待 `ENGINE_OK`、`RIO_OK`、`SANDBOX_OK`、`PI_RPC_OK` 全部通過，再雙擊 `Start-Recommended.cmd`。安裝時不啟動模型。`-Plan` 只列計畫，`-EngineOnly` 只裝引擎和 Python 環境，略過模型、終端與 WSL。以下三種安裝方式擇一。
 
 ```powershell
 # 一鍵入口的 PowerShell 等價命令
@@ -30,9 +30,44 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommend
 
 安裝器核對原始碼、補丁、發布包、預編譯引擎、視覺元件、LangFix 和模型的 SHA-256。`-ModelPath` 只讀取該檔案，不複製或改寫。未提供時查找 `models\Qwen4-35B-A3B-Uncensored-NVFP4.basalt`，缺檔才下載。雜湊不符會中止。HTTPS 斷線可重跑原命令續傳 `.part`。若伺服器不支援續傳或校驗失敗，先將有問題的快取移到別處再重試。不要跳過雜湊檢查。
 
+## 終端與圖像選項
+
+請使用 [main 安裝包](https://github.com/KamiTing/qwen4-local-stack/archive/refs/heads/main.zip)。這些選項適用預編譯及自編完整安裝。舊版 `recommended-v3.0.0` 的安裝腳本尚未包含這些選項。
+
+| 選項 | 行為 |
+|---|---|
+| 完整安裝預設 | 沿用已有 Rio，缺少時下載 Windows x64 MSI，可能跳出 UAC。補齊目前帳號的 Sarasa Term TC 四種字型。首次最多下載約 78 MB。需要可解 7z 的 Windows `tar.exe` |
+| `-SkipRio` | 不安裝、不修改終端或字型。啟動時仍可使用已有 Rio。要繞過 Rio 請用 `Start-Pi.ps1 -Recommended -Console` |
+| `-RioOnly` | 只補裝終端並套用外觀。可在已有安裝時獨立執行，不需要重裝模型 |
+| `-WithClipboard` | 開啟 `/pic`、Alt+V，允許 Pi 工作環境內的程式讀取 Windows 剪貼簿圖片。圖片存入工作區的 `outputs/images` |
+| `-WithComfyUI` | 連接現有本機 ComfyUI，啟用 `generate_image`，不另外下載程式 |
+| `-InstallComfyUI` | 下載並解壓 NVIDIA 免安裝版，啟用同一個生圖工具。約 2.06 GB，下載後另預留 12 GiB 解壓空間。與上一項二選一 |
+
+終端顯圖（`/images`、`/big`）及 Qwen 圖片理解預設可用。可把圖片放進工作區的 `projects`，在 Pi 請模型讀取 `/workspace/projects/test.png` 並描述內容。這不需要剪貼簿或 ComfyUI。兩種額外權限預設關閉。
+
+在倉庫根目錄的 PowerShell 選擇需要的命令。完整安裝若已有模型請同時傳入 `-ModelPath`。若使用已安裝的 Recommended，請用 `-UseSettings` 加裝選項，保留原模型、工作區、其他選項和 Rio 外觀。
+
+```powershell
+# 只套用 Rio
+.\Install-Recommended.cmd -RioOnly
+
+# 新安裝，同時開剪貼簿並連接現有 ComfyUI
+.\Install-Recommended.cmd -WithClipboard -WithComfyUI
+
+# 已安裝，只加剪貼簿
+.\Install-Recommended.cmd -UseSettings -WithClipboard
+
+# 已安裝，加裝 ComfyUI NVIDIA 免安裝版
+.\Install-Recommended.cmd -UseSettings -InstallComfyUI
+```
+
+**備份與回復**　外觀設定作用於此 Windows 帳號的 Rio。安裝器解析 `%LOCALAPPDATA%\rio\config.toml`，有變動時先將原檔逐位元組備份為同目錄的 `config.toml.<識別碼>.bak`，再合併 [建議鍵](../addons/terminal/rio.example.toml)。重疊鍵採用建議值，其他自訂項目保留。無變動就不寫入。無法解析時保留原檔，修正後重跑 `-RioOnly`。需要復原時關閉 Rio，將備份複製回原檔。首次建立的設定檔可改名停用。
+
+加裝圖像功能也會先備份變動前的 `config/recommended.local.env`。要取消選項，在該檔的 `EXTRA_FEATURES` 移除 `clipboard` 或 `image`，或在 `DISABLE_FEATURES` 停用，再執行 `Install-Recommended.cmd -UseSettings`。如已明確停用，需先移除停用項才可加裝。停用不會刪除已存圖片及程式。
+
 ## 重現的設定
 
-終端外觀可另外套用 [Rio 建議設定](addons.md#rio-建議設定)。使用版本發行包時，從 [main 取得完整範本](https://raw.githubusercontent.com/KamiTing/qwen4-local-stack/main/addons/terminal/rio.example.toml) 即可，無需重裝引擎。
+外觀細節與手動設定見 [Rio 建議設定](addons.md#rio-建議設定)。
 
 | 項目 | 設定 |
 |---|---|
@@ -146,4 +181,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Basalt-1
 
 ## Recommended 與 ComfyUI
 
-圖片功能為選配。先完成 [ComfyUI 和模型準備](addons.md)，啟動本機 8188，確認沒有其他任務共用。編輯 `config/recommended.local.env` 的既有鍵，設 `PROFILE=recommended,illustration`、`IMAGE_ENGINE=comfy`、`IMAGE_RECIPE=./recipes/lora/qwen21.json` 及 `IMAGE_SWAP=1`。確認配方中的權重與選配 LoRA 已就緒。執行 `.\install.ps1 -Recommended -UseSettings` 再用 `Start-Recommended.cmd` 讓本次 Pi 啟動專用後端。生圖時橋接程式會以同一份 Recommended 設定停用、回載受管引擎，等待模型就緒。若 ComfyUI 還有其他任務，橋接程式不會強制卸載。待佇列清空後用 `.\scripts\Start-Basalt-128K.ps1 -Recommended` 恢復。外部或共用後端維持 IMAGE_SWAP=0。
+選擇 `-InstallComfyUI` 時，完成後從 `third_party\recommended-v3\comfy-0.49.0\ComfyUI_windows_portable` 開啟 `run_nvidia_gpu.bat`。安裝器不會自動執行它，也不下載生圖權重、LoRA 或第三方節點。若使用 `-WithComfyUI`，直接啟動自己的 ComfyUI。請先依 [配方說明](addons.md#comfyui-與-lora) 準備模型，確認服務僅供本機使用。首次啟用預設 `IMAGE_SWAP=0`。生圖前會查詢 `/object_info`，缺少節點、配方中的模型或 LoRA 時會在卸載 Qwen 前報錯。
+
+**顯存有限時**　只在 Pi 獨佔文字後端及本機 8188 時，才將 `config/recommended.local.env` 的 `IMAGE_SWAP` 改為 `1`。使用上述生圖選項後，無需再加 `illustration`。檢查 `IMAGE_ENGINE=comfy` 和 `IMAGE_RECIPE` 路徑。執行 `.\install.ps1 -Recommended -UseSettings` 再用 `Start-Recommended.cmd` 讓本次 Pi 啟動專用後端。生圖時橋接程式會以同一份 Recommended 設定停用、回載受管引擎，等待模型就緒。若 ComfyUI 還有其他任務，橋接程式不會強制卸載。待佇列清空後用 `.\scripts\Start-Basalt-128K.ps1 -Recommended` 恢復。外部或共用後端維持 `IMAGE_SWAP=0`。

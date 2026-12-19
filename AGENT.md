@@ -166,7 +166,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -CheckBri
 
 ## 6. 選配與設定持久化
 
-若要重現本機終端外觀，依 [Rio 建議設定](docs/addons.md#rio-建議設定) 確認 Rio、Sarasa Term TC 四種字型與設定檔位置。先備份再逐鍵合併，保留既有快捷鍵、shell 和其他偏好。這份外觀設定會影響同一帳號的其他 Rio 視窗，僅在使用者選擇套用時變更。Recommended 用 `Start-Recommended.cmd` 驗收，檢查注音組字、中文對齊與單分頁顯示。
+新版 Recommended 預設補齊 Rio 和 Sarasa Term TC 四種字型並合併 [Rio 建議設定](docs/addons.md#rio-建議設定)。執行前說明同帳號其他 Rio 視窗也會套用，請使用者儲存工作。要保留原外觀就加 `-SkipRio`。單獨補裝可用 `-Recommended -RioOnly`。確認 `RIO_OK`，有修改時記下備份位置，勿以整份範本覆寫。以 `Start-Recommended.cmd` 驗收注音組字、中文對齊與單分頁顯示。
+
+依 [圖像選項](docs/recommended.md#終端與圖像選項) 區分顯圖、視覺推理、剪貼簿與生圖。後兩項須明確選用。既有安裝加 `-UseSettings` 保留本機設定。已有 ComfyUI 用 `-WithComfyUI`，只有明確需要下載約 2 GB NVIDIA 版才用 `-InstallComfyUI`。使用者自行提供生圖權重，未確認獨佔時保留 `IMAGE_SWAP=0`。不得用私人剪貼簿或對話當測資。
 
 修改 .env 後先跑 `install.ps1 -Plan`。確認新增權限，重跑 `install.ps1` 和 `Start-Pi.ps1 -Smoke`。組合可用逗號連接。`EXTRA_FEATURES` 追加功能，`DISABLE_FEATURES` 優先排除。選項與安裝方式見 [addons 指南](docs/addons.md)。恢復 base 時清空額外選項，再重開 Pi。已下載的工具及工作檔保留。
 

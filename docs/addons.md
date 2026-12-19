@@ -29,7 +29,7 @@ DISABLE_FEATURES=browser,clipboard
 
 ## Rio 建議設定
 
-這份 [完整 TOML 範本](../addons/terminal/rio.example.toml) 取自 Windows 上的 Rio 0.5.32。設定會影響同一帳號使用這份設定檔的所有 Rio 視窗。只需要在 Rio 開啟 Pi 時，可以直接沿用自己的外觀。
+這份 [完整 TOML 範本](../addons/terminal/rio.example.toml) 取自 Windows 上的 Rio 0.5.32。設定會影響同一帳號使用這份設定檔的所有 Rio 視窗。新版 Recommended 完整安裝會自動處理以下設定。可用 `-SkipRio` 跳過，或用 `-Recommended -RioOnly` 單獨補裝。請先看 [安裝選項](recommended.md#終端與圖像選項)。
 
 | 項目 | 本機設定 |
 |---|---|
@@ -37,6 +37,8 @@ DISABLE_FEATURES=browser,clipboard
 | 字型樣式 | 一般與斜體用 400，粗體與粗斜體用 700 |
 | 游標 | 淺灰色 `#C9CCD3`，方便辨認注音組字時的黑字 |
 | 導覽列 | 只有一個分頁時自動隱藏 |
+
+### 手動安裝或自行合併
 
 1. 安裝 [Rio Windows 版](https://github.com/raphamorim/rio/releases) 和 [Sarasa Gothic](https://github.com/be5invis/Sarasa-Gothic/releases) 中的 **Sarasa Term TC**。確認 Windows 字型裡有 Regular、Bold、Italic、Bold Italic。
 2. 關閉 Rio，在其他 PowerShell 視窗切到倉庫根目錄。若使用 `recommended-v3.0.0` 發行包，其中只有早期字型片段。先將 [main 的完整範本](https://raw.githubusercontent.com/KamiTing/qwen4-local-stack/main/addons/terminal/rio.example.toml) 另存到 `addons\terminal\rio.example.toml`。下列指令適用於 Windows 預設設定路徑。

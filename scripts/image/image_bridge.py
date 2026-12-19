@@ -217,6 +217,9 @@ class Handler(BaseHTTPRequestHandler):
         with GEN_LOCK:
             t0 = time.monotonic()
             try:
+                if os.environ.get("IMAGE_ENGINE") == "comfy":
+                    from comfy import preflight, render
+                    recipe = preflight()
                 prev_llm = detect_and_unload_llm()
             except Exception as e:
                 self.send_json(500, {"error": str(e)})
@@ -224,8 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             error = None
             try:
                 if os.environ.get("IMAGE_ENGINE") == "comfy":
-                    from comfy import render
-                    render(out_path, prompt, width, height, seed, int(body.get("steps", 20)))
+                    render(out_path, prompt, width, height, seed, int(body.get("steps", 20)), recipe)
                     model_key, model_label = "comfy", "ComfyUI"
                     steps = max(4,min(50,int(body.get("steps",20))))
                     proc = subprocess.CompletedProcess([],0)

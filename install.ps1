@@ -1,8 +1,37 @@
 param([switch]$Plan,[switch]$Recommended,[switch]$BuildFromSource,[switch]$EngineOnly,[switch]$UseSettings,
+    [switch]$SkipRio,[switch]$RioOnly,[switch]$WithClipboard,[switch]$WithComfyUI,[switch]$InstallComfyUI,
     [string]$ModelPath,[string]$Python,[ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$Distro='Ubuntu')
 $ErrorActionPreference='Stop'
-if ($UseSettings -and (!$Recommended -or $BuildFromSource -or $EngineOnly -or $Python -or $ModelPath -or $PSBoundParameters.ContainsKey('Distro'))) {
-    throw 'Use -Recommended -UseSettings by itself or with -Plan.'
+$imageOptions=$WithClipboard -or $WithComfyUI -or $InstallComfyUI
+if (($imageOptions -or $SkipRio -or $RioOnly) -and (!$Recommended -or $EngineOnly)) {
+    throw 'Terminal and image options require -Recommended without -EngineOnly.'
+}
+if (($UseSettings -or $RioOnly) -and (!$Recommended -or $BuildFromSource -or $EngineOnly -or $ModelPath -or $PSBoundParameters.ContainsKey('Distro') -or $SkipRio)) {
+    throw 'Use -Recommended -UseSettings or -Recommended -RioOnly without build options.'
+}
+if ($RioOnly -and ($UseSettings -or $imageOptions)) {throw '-RioOnly cannot configure image options.'}
+if ($WithComfyUI -and $InstallComfyUI) {throw 'Choose -WithComfyUI (existing) or -InstallComfyUI (portable).'}
+if ($UseSettings -and !(Test-Path -LiteralPath "$PSScriptRoot\config\recommended.local.env" -PathType Leaf)) {
+    throw 'No Recommended installation found. Omit -UseSettings for a new installation.'
+}
+$setupRio=$Recommended -and !$UseSettings -and !$EngineOnly -and !$SkipRio
+if ($setupRio) {Write-Host 'Rio: reuse or install x64 MSI + Sarasa Term TC (~78 MB if missing). Back up and merge user config. -SkipRio to opt out.'}
+if ($WithClipboard) {Write-Host 'Opt-in: Windows clipboard image access from Pi (/pic, Alt+V).'}
+if ($InstallComfyUI) {Write-Host 'Opt-in: ComfyUI NVIDIA portable (~2.06 GB, allow 12 GiB for extraction).'}
+if ($WithComfyUI -or $InstallComfyUI) {Write-Host 'ComfyUI bridge: 127.0.0.1:8188. Start ComfyUI separately with your own image weights.'}
+if ($Recommended -and !$Plan -and (!$UseSettings -or $imageOptions) -and !$Python) {
+    $uv=Join-Path $env:APPDATA 'uv\python\cpython-3.12-windows-x86_64-none\python.exe'
+    if(Test-Path -LiteralPath $uv){$Python=$uv}
+    elseif(Get-Command py.exe -ErrorAction SilentlyContinue){$Python=(& py.exe -3.12 -c 'import sys; print(sys.executable)')}
+    else {$Python='python.exe'}
+    if (!$Python) {throw 'Specify -Python with the path to Python 3.12 x64.'}
+}
+if ($RioOnly) {
+    if (!$Plan) {
+        & $Python -B "$PSScriptRoot\scripts\recommended_extras.py" --rio
+        if ($LASTEXITCODE) {throw 'Rio setup failed. See docs/addons.md.'}
+    }
+    return
 }
 if ($Recommended -and !$UseSettings) {
     $mode=if($BuildFromSource){'source (VS 2022, CUDA 13, CMake, Ninja)'}else{'prebuilt (GitHub Releases)'}
@@ -21,13 +50,6 @@ if ($Recommended -and !$UseSettings) {
         $gpu=@(& nvidia-smi.exe --query-gpu=compute_cap --format=csv,noheader)
         if ($LASTEXITCODE -or '12.0' -notin $gpu){throw 'Expected NVIDIA sm_120 GPU. See docs/recommended.md.'}
     }
-    if (!$Python) {
-        $uv=Join-Path $env:APPDATA 'uv\python\cpython-3.12-windows-x86_64-none\python.exe'
-        if(Test-Path -LiteralPath $uv){$Python=$uv}
-        elseif(Get-Command py.exe -ErrorAction SilentlyContinue){$Python=(& py.exe -3.12 -c 'import sys; print(sys.executable)')}
-        else {$Python='python.exe'}
-    }
-    if (!$Python) {throw 'Specify -Python with the path to Python 3.12 x64.'}
     $options=@('-B','-u',"$PSScriptRoot\scripts\recommended.py",'--distro',$Distro)
     if ($BuildFromSource){$options+='--source'}
     if ($EngineOnly){$options+='--engine-only'}
@@ -42,6 +64,15 @@ if ($Recommended -and !$UseSettings) {
         if($Plan){throw 'Copy .env.example to .env first. -Plan never writes files.'}
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '.env.example') -Destination $file
     }
+}
+if (!$Plan -and ($setupRio -or $imageOptions)) {
+    $extras=@('-B',"$PSScriptRoot\scripts\recommended_extras.py")
+    if ($setupRio) {$extras+='--rio'}
+    if ($WithClipboard) {$extras+='--clipboard'}
+    if ($WithComfyUI) {$extras+='--comfy'}
+    if ($InstallComfyUI) {$extras+='--portable'}
+    & $Python @extras
+    if ($LASTEXITCODE) {throw 'Recommended extras failed. See docs/addons.md.'}
 }
 . "$PSScriptRoot\core\agent\config.ps1"
 Write-Host "Target: $ws  WSL: $distro  Backend: $backend  Profile: $($settings.PROFILE)"
@@ -58,3 +89,8 @@ Invoke-StackLinux install
 Invoke-StackLinux verify
 if ($Recommended) {Invoke-StackLinux smoke}
 Write-Host 'Installation checked. No model was started.'
+if ($Recommended) {
+    Write-Host 'Ready. Use Start-Recommended.cmd to launch Pi.'
+    if ('clipboard' -notin $features) {Write-Host 'Optional clipboard images: Install-Recommended.cmd -UseSettings -WithClipboard'}
+    if ('image' -notin $features) {Write-Host 'Optional generation: Install-Recommended.cmd -UseSettings -WithComfyUI (existing) or -InstallComfyUI (download)'}
+}

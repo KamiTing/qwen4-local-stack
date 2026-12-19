@@ -7,7 +7,17 @@
   "modelFile": "Qwen4-35B-A3B-Uncensored-NVFP4.basalt",
   "modelBytes": 46176597911,
   "engineZip": "basalt-v0.9.0-langfix4-windows-x64-sm120.zip",
+  "extras": {
+    "rio": ["https://github.com/raphamorim/rio/releases/download/v0.5.32/rio-installer-x86_64.msi", 10686464],
+    "fonts": ["https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaTermTC-TTF-1.0.44.7z", 67103553],
+    "tomlkit": ["https://files.pythonhosted.org/packages/bd/75/8539d011f6be8e29f339c42e633aae3cb73bffa95dd0f9adec09b9c58e85/tomlkit-0.13.3-py3-none-any.whl", 38901],
+    "comfy": ["https://github.com/Comfy-Org/ComfyUI/releases/download/v0.49.0/ComfyUI_windows_portable_nvidia.7z", 2061674932]
+  },
   "sha256": {
+    "rio-installer-x86_64.msi": "b136974ce3788578527932e2daf6b6773bc3fb5af2d992d8f5c2819451cef5ad",
+    "SarasaTermTC-TTF-1.0.44.7z": "ead488328641c88b132d0d53ca70dd11ae65561548a2a170c9783c6e50834084",
+    "tomlkit-0.13.3-py3-none-any.whl": "c89c649d79ee40629a9fda55f8ace8c6a1b42deb912b2a8fd8d942ddadb606b0",
+    "ComfyUI_windows_portable_nvidia.7z": "e9b0c0ca2cb171082f814489e106e377aaa20034aa3a9acb3ffd32667e95405d",
     "langfix-v4.zip": "8cea243f8106f348f0b8015af22acde325e8b1b230d14f688a2b422abfc33af2",
     "langfix.bin": "87c65fe8caab36934c939a85e4d3f2d84d1126cf25c59c4c52b75d2f2312095f",
     "Qwen4-35B-A3B-Uncensored-NVFP4.basalt": "262909db6ae9f1208f942e2c5342b33df2d0e342db55619a126bbf47b1d2165c",
