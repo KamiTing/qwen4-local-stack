@@ -13,6 +13,8 @@
 
 已有權重可用 `-ModelPath`。想自己編譯可用 `-BuildFromSource`，也提供手動 CMake 步驟。
 
+想沿用本機的繁中終端外觀，請參考 [Rio 建議設定](docs/addons.md#rio-建議設定) · [直接下載設定範本](https://raw.githubusercontent.com/KamiTing/qwen4-local-stack/main/addons/terminal/rio.example.toml)。Recommended 會優先使用已安裝的 Rio，保留你的個人設定。
+
 **[詳細安裝與自行編譯](docs/recommended.md)** · [GitHub Releases 與校驗檔](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v3.0.0) · [版本鎖定檔](config/recommended.lock.json)
 
 V3 在 Qwen4 xhigh 監控推理及整段正文，保留官方單一 token 防護。舊版請使用 [V2 發行頁](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v1.0.0) 或參考[升級與回退](docs/recommended.md#升級與回退)。[功能、限制與測試](backends/basalt/0.9.0/README.md)。

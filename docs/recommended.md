@@ -32,6 +32,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommend
 
 ## 重現的設定
 
+終端外觀可另外套用 [Rio 建議設定](addons.md#rio-建議設定)。使用版本發行包時，從 [main 取得完整範本](https://raw.githubusercontent.com/KamiTing/qwen4-local-stack/main/addons/terminal/rio.example.toml) 即可，無需重裝引擎。
+
 | 項目 | 設定 |
 |---|---|
 | 模型與引擎 | Qwen4-35B-A3B-Uncensored NVFP4，Basalt 0.9.0，qwen4exp，CUDA sm_120 |

@@ -1,4 +1,34 @@
-# Merge into your Rio configuration after installing the font.
+# Pi Lite · Rio 0.5.32 on Windows
+# 既有設定請逐項合併。line-height 要放在第一個 [表格] 之前。
+line-height = 1.15
+
 [fonts]
 family = "Sarasa Term TC"
 size = 20
+
+[fonts.regular]
+family = "Sarasa Term TC"
+style = "normal"
+weight = 400
+
+[fonts.bold]
+family = "Sarasa Term TC"
+style = "normal"
+weight = 700
+
+[fonts.italic]
+family = "Sarasa Term TC"
+style = "italic"
+weight = 400
+
+[fonts.bold-italic]
+family = "Sarasa Term TC"
+style = "italic"
+weight = 700
+
+# 淺灰底讓注音輸入法組字時的黑字更容易辨認。
+[colors]
+cursor = "#C9CCD3"
+
+[navigation]
+hide-if-single = true

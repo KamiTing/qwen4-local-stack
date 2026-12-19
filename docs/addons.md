@@ -27,9 +27,42 @@ DISABLE_FEATURES=browser,clipboard
 | `static-analysis` | Linux 靜態分析與報告，資料位於 `outputs/static-analysis` |
 | `image` | Windows 本機生圖服務，使用者需另備權重 |
 
-## 終端與瀏覽器
+## Rio 建議設定
 
-可從 [Rio](https://github.com/raphamorim/rio/releases) 安裝 Windows 版本。安裝 Sarasa Term TC 字型後，可參考 [Rio 設定片段](../addons/terminal/rio.example.toml)。關閉 Rio 後先備份個人設定，再合併需要的欄位，勿覆蓋整份設定。驗收時先打開 `Start-Pi.cmd`，確認中文、換行、圖片和快捷鍵正常。未啟用貼圖時保留 Pi 自己的按鍵。
+這份 [完整 TOML 範本](../addons/terminal/rio.example.toml) 取自 Windows 上的 Rio 0.5.32。設定會影響同一帳號使用這份設定檔的所有 Rio 視窗。只需要在 Rio 開啟 Pi 時，可以直接沿用自己的外觀。
+
+| 項目 | 本機設定 |
+|---|---|
+| 繁中字型 | Sarasa Term TC，字級 20，行高 1.15 |
+| 字型樣式 | 一般與斜體用 400，粗體與粗斜體用 700 |
+| 游標 | 淺灰色 `#C9CCD3`，方便辨認注音組字時的黑字 |
+| 導覽列 | 只有一個分頁時自動隱藏 |
+
+1. 安裝 [Rio Windows 版](https://github.com/raphamorim/rio/releases) 和 [Sarasa Gothic](https://github.com/be5invis/Sarasa-Gothic/releases) 中的 **Sarasa Term TC**。確認 Windows 字型裡有 Regular、Bold、Italic、Bold Italic。
+2. 關閉 Rio，在其他 PowerShell 視窗切到倉庫根目錄。若使用 `recommended-v3.0.0` 發行包，其中只有早期字型片段。先將 [main 的完整範本](https://raw.githubusercontent.com/KamiTing/qwen4-local-stack/main/addons/terminal/rio.example.toml) 另存到 `addons\terminal\rio.example.toml`。下列指令適用於 Windows 預設設定路徑。
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA 'rio'
+$config = Join-Path $dir 'config.toml'
+$sample = (Resolve-Path -LiteralPath '.\addons\terminal\rio.example.toml' -ErrorAction Stop).Path
+if (Test-Path -LiteralPath $config) {
+    $backup = "$config.$(Get-Date -Format yyyyMMdd-HHmmss).bak"
+    [IO.File]::Copy($config, $backup, $false)
+    Write-Output "Backup $backup"
+    Write-Output "Merge $sample into $config"
+} else {
+    [IO.Directory]::CreateDirectory($dir) | Out-Null
+    [IO.File]::Copy($sample, $config, $false)
+    Write-Output "Created $config"
+}
+```
+
+3. 看到 `Created` 就已套用。看到 `Backup` 表示只做了備份，請用文字編輯器對照兩個檔案。將 `line-height` 放在第一個表格標頭之前。已有 `[fonts]`、`[colors]` 等區段時，在原區段修改對應鍵，缺少的區段再補上。不要重複貼入相同的標頭或鍵。存成 UTF-8。
+4. Recommended 開 `Start-Recommended.cmd`。一般安裝可在 `.env` 的 `EXTRA_FEATURES` 加入 `rio,images`，再開 `Start-Pi.cmd`。輸入「繁體中文 ABC 123」確認注音組字、字距、換行及單分頁外觀。圖片顯示由 Pi 控制，可用 `/images`、`/big` 檢查，無需寫進 TOML。
+
+**還原**　關閉 Rio，將備份複製回原來的 `config.toml`。若原本沒有設定檔，將新檔改名為 `config.toml.disabled` 後重開。需要暫時跳過 Rio 時，Recommended 可執行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Recommended -Console`。
+
+## 瀏覽器
 
 瀏覽器需 WSL 可啟動啟用沙盒的 Chromium。若缺少系統函式庫，先查看 Playwright 的缺件清單，再決定是否允許使用其 `install-deps chromium`。不要關閉 Chromium 沙盒。只要文字擷取時使用 `EXTRA_FEATURES=web` 即可。
 

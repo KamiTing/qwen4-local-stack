@@ -166,6 +166,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -CheckBri
 
 ## 6. 選配與設定持久化
 
+若要重現本機終端外觀，依 [Rio 建議設定](docs/addons.md#rio-建議設定) 確認 Rio、Sarasa Term TC 四種字型與設定檔位置。先備份再逐鍵合併，保留既有快捷鍵、shell 和其他偏好。這份外觀設定會影響同一帳號的其他 Rio 視窗，僅在使用者選擇套用時變更。Recommended 用 `Start-Recommended.cmd` 驗收，檢查注音組字、中文對齊與單分頁顯示。
+
 修改 .env 後先跑 `install.ps1 -Plan`。確認新增權限，重跑 `install.ps1` 和 `Start-Pi.ps1 -Smoke`。組合可用逗號連接。`EXTRA_FEATURES` 追加功能，`DISABLE_FEATURES` 優先排除。選項與安裝方式見 [addons 指南](docs/addons.md)。恢復 base 時清空額外選項，再重開 Pi。已下載的工具及工作檔保留。
 
 `config/settings.json` 的摘要預留為 32768 tokens，保留近期 12000。手動用 `/compact`。自訂摘要會計數，超過 4000 tokens 時嘗試切分和合併，超出生成預算會保留原對話並回報。遇到壓縮錯誤先測 `-CheckModel` 和 `-CheckBridge`，不要刪會話檔。
