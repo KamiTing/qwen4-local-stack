@@ -7,7 +7,7 @@ function Save-StackProcess($Process,[string]$Record,[int]$Port) {
     @{id=$Process.Id; started=$Process.StartTime.ToUniversalTime().Ticks.ToString(); port=$Port} |
         ConvertTo-Json -Compress | Set-Content -LiteralPath $Record -Encoding ASCII
 }
-function Stop-StackProcess([string]$Record,[string]$Expected,[int]$Port) {
+function Assert-StackProcess([string]$Record,[string]$Expected,[int]$Port) {
     if (!(Test-Path -LiteralPath $Record -PathType Leaf)) {throw 'Unmanaged backend. Left running.'}
     $saved=Get-Content -Raw -LiteralPath $Record | ConvertFrom-Json
     $p=Get-Process -Id ([int]$saved.id) -ErrorAction SilentlyContinue
@@ -21,6 +21,12 @@ function Stop-StackProcess([string]$Record,[string]$Expected,[int]$Port) {
             if (!$owner){break}
         }
         if ($owner -ne $p.Id) {throw 'Listener is not owned by this stack.'}
+    }
+    return $p
+}
+function Stop-StackProcess([string]$Record,[string]$Expected,[int]$Port) {
+    $p=Assert-StackProcess -Record $Record -Expected $Expected -Port $Port
+    if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
         if ($p.ProcessName -eq 'basalt') {
             $status=Invoke-RestMethod "http://127.0.0.1:$Port/status" -TimeoutSec 4
             if ($status.busy -or $status.queued) {throw 'Backend is busy. Left running.'}

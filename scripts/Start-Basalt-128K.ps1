@@ -1,11 +1,14 @@
 param(
+    [switch]$Recommended,
+    [switch]$PrintConfig,
     [switch]$Stop
 )
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ($Recommended) { . "$repoRoot\core\agent\config.ps1" }
 $envFile = Join-Path $repoRoot '.env'
-if (Test-Path $envFile) {
+if (!$Recommended -and (Test-Path $envFile)) {
     foreach ($line in Get-Content $envFile) {
         $trim = $line.Trim()
         if (-not $trim -or $trim.StartsWith('#')) { continue }
@@ -38,6 +41,34 @@ $drafter        = if ($env:BASALT_DRAFTER) { $env:BASALT_DRAFTER } else { 'mtp' 
 $residentBudget = if ($env:BASALT_RESIDENT_BUDGET_GIB) { [int]$env:BASALT_RESIDENT_BUDGET_GIB } else { 9 }
 $poolWorkers    = if ($env:BASALT_POOL_WORKERS) { [int]$env:BASALT_POOL_WORKERS } else { 8 }
 
+$cfgObj = @{
+    version = 2
+    server  = @{
+        host = '127.0.0.1'
+        port = $port
+    }
+    engine  = @{
+        kv                       = 'int8'
+        'max-context'            = $ctxSize
+        'pool-workers'           = $poolWorkers
+        'resident-budget-gib'    = $residentBudget
+        'ram-reserve-mib'        = 256
+        'conversation-cache-mib' = 0
+        'checkpoint-pool-mib'    = 256
+        drafter                  = $drafter
+    }
+    models  = @(
+        @{
+            model            = $modelPack
+            alias            = 'qwen4-mtp:128k'
+            vision           = 'dynamic'
+            'max-running'    = 1
+            'fit-max-tokens' = $true
+        }
+    )
+}
+if ($PrintConfig) { $cfgObj | ConvertTo-Json -Depth 5; return }
+
 $logDir  = Join-Path $repoRoot 'logs'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $pidFile = Join-Path $logDir 'basalt-128k.pid'
@@ -51,6 +82,9 @@ if ($Stop) {
     return
 }
 
+if ($Recommended -and (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)) {
+    Assert-StackProcess -Record $pidFile -Expected $basaltBin -Port $port | Out-Null
+}
 $alreadyHealthy = $false
 try {
     $m = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 2
@@ -65,32 +99,6 @@ if (-not $alreadyHealthy) {
     Assert-PortAvailable -Port $port
     Start-Sleep -Seconds 1
 
-    $cfgObj = @{
-        version = 2
-        server  = @{
-            host = '127.0.0.1'
-            port = $port
-        }
-        engine  = @{
-            kv                       = 'int8'
-            'max-context'            = $ctxSize
-            'pool-workers'           = $poolWorkers
-            'resident-budget-gib'    = $residentBudget
-            'ram-reserve-mib'        = 256
-            'conversation-cache-mib' = 0
-            'checkpoint-pool-mib'    = 256
-            drafter                  = $drafter
-        }
-        models  = @(
-            @{
-                model            = $modelPack
-                alias            = 'qwen4-mtp:128k'
-                vision           = 'dynamic'
-                'max-running'    = 1
-                'fit-max-tokens' = $true
-            }
-        )
-    }
     [System.IO.File]::WriteAllText($cfgFile, ($cfgObj | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
 
     $env:PATH = "$basaltPy;$env:PATH"
@@ -99,7 +107,7 @@ if (-not $alreadyHealthy) {
         $env:BASALT_LANGFIX = $langfixBin
     }
     $p = Start-Process -FilePath $basaltBin -WorkingDirectory $basaltDir -ArgumentList @(
-        'serve', '--config', ('"'+$cfgFile+'"')
+        'serve', '--python', ('"'+(Join-Path $basaltPy 'python.exe')+'"'), '--config', ('"'+$cfgFile+'"')
     ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
     Save-StackProcess -Process $p -Record $pidFile -Port $port
 
@@ -113,6 +121,34 @@ if (-not $alreadyHealthy) {
         } catch {}
     }
     if (-not $ready) { throw 'Basalt 128K startup timed out.' }
+}
+
+if ($Recommended) {
+    # Registration and tokenization can succeed even after a failed weight allocation.
+    $loaded=$false
+    $failure=$null
+    for ($i=0;$i -lt 180;$i++) {
+        if (!$alreadyHealthy -and $p.HasExited) { break }
+        $health=$null
+        try {
+            $health=Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 3 -MaximumRedirection 0
+        } catch {}
+        if ($health.service -eq 'basalt' -and $health.loaded -and !$health.loading) {
+            if ($health.max_context -ne $ctxSize) {throw 'Stop this backend before changing its context size.'}
+            $loaded=$true
+            break
+        }
+        $failure=Get-Content -LiteralPath $errLog -Tail 25 -ErrorAction SilentlyContinue |
+            Where-Object {$_ -match '^\[server\] error: --resident-budget-gib'} | Select-Object -Last 1
+        if ($failure) {break}
+        Start-Sleep -Seconds 1
+    }
+    if (!$loaded) {
+        if ($failure -and !$alreadyHealthy -and !$p.HasExited) {
+            Stop-StackProcess -Record $pidFile -Expected $basaltBin -Port $port
+        }
+        throw "Model not loaded. $failure See $errLog. Check available RAM and BASALT_RESIDENT_BUDGET_GIB."
+    }
 }
 
 $models = Invoke-RestMethod "http://127.0.0.1:$port/v1/models" -TimeoutSec 5

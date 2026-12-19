@@ -46,6 +46,31 @@ exit
 
 最後應回傳 0。若命名空間被拒，檢查 WSL 版本、Ubuntu 套件及系統管理原則，停止在此步。請勿關閉系統安全機制、取消網路隔離或改成直接掛載宿主根目錄。需可使用 Windows interop、`/mnt/c` 及 `wslpath`。
 
+## Recommended 一鍵方案
+
+使用者指定 Recommended、重現現用 NVFP4 配置或自行編譯時，完成上面兩節後走這條路。先讀 [一鍵安裝與完整編譯指南](docs/recommended.md)。這條路涵蓋第 3、4 節的 Pi 與模型準備。不要再重複安裝舊後端或對已修改的檔案重套補丁。
+
+1. 核對 NVIDIA compute capability 12.0、CUDA 13 的兩個 cuBLAS DLL、Visual C++ x64、Windows curl 和 Python 3.12 x64，確認使用者的 WSL 名稱及空間。查看 [來源與 SHA-256](config/recommended.lock.json)。純查詢用 `-Plan`。如只需引擎，加入 `-EngineOnly`。
+2. 預編譯選 `Install-Recommended.cmd` 或下方第一條安裝命令。先詢問或沿用已提供的現成模型路徑。省略 `-ModelPath` 會檢查倉庫的 models，缺檔會從 Hugging Face 下載約 43 GiB。確認已有下載授權。其他 GGUF 或不同修訂的 NVFP4 不可混用。
+3. 使用者要自行編譯時執行第二條安裝命令，不要先執行預編譯安裝。檢查 VS 2022 x64、CMake、Ninja、nvcc。固定原始碼與補丁由程式核對後再套用。手動流程與 Release 建置命令見 [自行編譯](docs/recommended.md#從原始碼編譯)。建置失敗保留日誌，未經使用者選擇不要自行換成預編譯版。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommended -Plan
+
+# 兩條安裝命令擇一。已有權重可在命令最後加 -ModelPath 'D:\Models\Qwen4-35B-A3B-Uncensored-NVFP4.basalt'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommended
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Recommended -BuildFromSource
+
+# 驗收
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Basalt-128K.ps1 -Recommended -PrintConfig
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Recommended -Verify
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Recommended -Smoke
+```
+
+逐項核對 `ENGINE_OK`、`SANDBOX_OK`、`PI_RPC_OK qwen4-mtp:128k xhigh`。引擎設定應有 `kv=int8`、`max-context=131072`、`drafter=mtp`、`pool-workers=8`、`resident-budget-gib=9`。確認 `BASALT_LANGFIX` 指向經核對的 V4 檔案，`serve/reasoning_sampler.py` 存在。未啟動模型前不要聲稱已測推理。
+
+雙擊 `Start-Recommended.cmd` 或執行 `.\Start-Pi.ps1 -Recommended`。依第 5 至 7 節檢查服務與技能時，同樣將 `-Recommended` 傳給 Start-Pi、Skill-History 與 Start-Basalt-128K。使用 `config/recommended.local.env` 和獨立的 `../QwenRecommendedWorkspace`。需要改選配時編輯該檔，執行 `.\install.ps1 -Recommended -UseSettings`。原有 `.env` 不會被覆蓋。重新完整安裝會備份有差異的 Recommended 設定後再產生新設定。回復步驟見 [驗證和回復](docs/recommended.md#驗證和回復)。
+
 ## 3. 設定與安裝 base
 
 ```powershell
@@ -97,7 +122,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 
 ### B. Basalt 0.7.1，Windows NVFP4
 
-先核對 [Basalt 0.7.1 發行頁](https://github.com/jesdga95/basalt/releases/tag/v0.7.1) 與 GPU 支援。此配方以 Blackwell、CUDA 13 相容環境為目標。使用 [模型來源頁](https://huggingface.co/aurel92/Qwen4-35B-A3B-Uncensored-Basalt) 的單檔 NVFP4，約 43 GiB，另留快取與解壓空間。使用者已有同檔時可直接設絕對路徑。安裝器不會代為下載模型。
+先核對 [Basalt 0.7.1 發行頁](https://github.com/jesdga95/basalt/releases/tag/v0.7.1) 與 GPU 支援。此配方以 Blackwell、CUDA 13 相容環境為目標。使用 [模型來源頁](https://huggingface.co/aurel92/Qwen4-35B-A3B-Uncensored-Basalt) 的單檔 NVFP4，約 43 GiB，另留快取與解壓空間。使用者已有同檔時可直接設絕對路徑。以下手動流程自行下載模型。Recommended 可自動下載。
 
 1. 從發行頁下載 `basalt-v0.7.1-windows-x64.zip`，比對上游提供的校驗資訊，解壓到獨立目錄。確認 `third_party\basalt\bin\basalt.exe` 和 `third_party\basalt\requirements.txt` 直接存在，避免多套一層版本目錄。先檢閱 requirements。
 2. 準備 Python 3.12 虛擬環境及 Hugging Face CLI。以下為 Windows PowerShell 命令，若目的位置已存在，先比對原設定再重用。

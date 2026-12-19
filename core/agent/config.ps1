@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$file=Join-Path $root '.env'
+$file=if ($Recommended){Join-Path $root 'config\recommended.local.env'}else{Join-Path $root '.env'}
 if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw 'Run install.ps1 first.' }
 $settings=@{}
 foreach($line in Get-Content -Encoding UTF8 -LiteralPath $file){

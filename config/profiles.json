@@ -1,5 +1,6 @@
 {
   "base": [],
+  "recommended": ["rio", "images"],
   "daily": [
     "rio",
     "images",

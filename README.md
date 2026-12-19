@@ -4,13 +4,24 @@
 
 **[安裝與設定指南 AGENT.md](AGENT.md)** · [選配與工作流](docs/addons.md) · [隔離及資料邊界](SECURITY.md) · [第三方來源](THIRD_PARTY.md)
 
+## Recommended 一鍵安裝
+
+適用於 Windows x64、WSL2 Ubuntu、NVIDIA sm_120 和 CUDA 13。先完成 [環境準備](docs/recommended.md#第一次安裝)，下載 [版本原始碼](https://github.com/KamiTing/qwen4-local-stack/archive/refs/tags/recommended-v1.0.0.zip) 並解壓，或使用 Git clone。
+
+1. 雙擊 [Install-Recommended.cmd](Install-Recommended.cmd)。自動安裝 Basalt 0.7.1、LangFix V4、Adaptive Reasoning Sampler V2 與 Pi。缺少模型時會下載約 **43 GiB** 的 Qwen4-35B-A3B-Uncensored NVFP4。
+2. 通過檢查後雙擊 [Start-Recommended.cmd](Start-Recommended.cmd)。預設 **128K、INT8 KV、MTP、xhigh**。原本 `.env` 與 `Start-Pi.cmd` 可繼續使用。
+
+已有權重可用 `-ModelPath`。想自己編譯可用 `-BuildFromSource`，也提供手動 CMake 步驟。
+
+**[詳細安裝與自行編譯](docs/recommended.md)** · [GitHub Releases 與校驗檔](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v1.0.0) · [版本鎖定檔](config/recommended.lock.json)
+
 ### 交給 Agent 安裝
 
 把下列要求交給能使用 Windows PowerShell 的 Agent。
 
-> 請依此倉庫的 AGENT.md 檢查環境，先安裝 base 並完成沙盒與 Pi 載入驗證。保留現有工作區與模型服務。請先列出缺少的項目、下載大小和新增的權限，再決定要加裝哪些選配。最後列出命令、結果和未驗證項目。
+> 請依此倉庫的 AGENT.md 檢查環境，優先評估 Recommended，列出缺少的相依項和下載大小。已有同檔請用 -ModelPath。若我要求自編，請使用 -BuildFromSource。完成沙盒與 Pi 載入驗證。保留現有工作區與模型服務。請先列出缺少的項目、下載大小和新增的權限，再決定要加裝哪些選配。最後列出命令、結果和未驗證項目。
 
-### 快速開始
+### 只裝基礎環境
 
 已安裝 Git、Windows Node.js、WSL2 Ubuntu 和 [Linux 相依套件](AGENT.md#2-準備-wsl-環境) 時，在 PowerShell 執行下列命令。初次安裝用全新的目錄，舊版使用者請先讀 [遷移說明](AGENT.md#8-升級和遷移)。
 
@@ -30,6 +41,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 | `PROFILE` | 啟用哪些功能 | 另外準備 |
 |---|---|---|
 | `base` | Pi 1.8.0、分段摘要、隔離工作區、可寫 Skills 與主機端版本管理 | 一個本機聊天及計數服務 |
+| `recommended` | base 加 Rio 優先、終端圖片顯示 | 用 `-Recommended` 安裝受管引擎和模型 |
 | `daily` | 加入 Rio、圖片顯示、剪貼簿、網頁、Git 和靜態網頁截圖 | Rio 可選，瀏覽器另下載 Chromium |
 | `analysis` | 加入授權檔案的靜態檢視與報告 | Ghidra、Corvus、JDK，由安裝程式核對雜湊 |
 | `illustration` | 加入圖片顯示與圖像橋接 | sd-cli 或已運作的 ComfyUI、使用者提供的權重 |

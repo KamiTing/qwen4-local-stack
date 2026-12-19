@@ -1,21 +1,9 @@
-# （選用）啟用 `qwen4-langfix` 修正繁中混簡／多語混字
+# LangFix V4
 
-Qwen4-35B-A3B 在繁體中文或日／韓／歐語回覆時偶爾會夾雜簡體字。要嘗試改善這個情況，可套用 [yi-sudo/qwen4-langfix-basalt](https://github.com/yi-sudo/qwen4-langfix-basalt)（v4，30 語言＋信心閘門）自行編譯 `basalt.exe`：
+[yi-sudo 的 LangFix](https://github.com/yi-sudo/qwen4-langfix-basalt/tree/bb2d735a5d9b596cdf27711c9502deed9de9c26d) 使用語言探針和信心閘門，目標是減少繁簡或跨語言混字。效果會隨輸入變動。
 
-1. 下載 `jesdga95/basalt`（`v0.7.1`）與 `yi-sudo/qwen4-langfix-basalt`，套用 `langfix.patch`並以 VS 2022 + CUDA 13 僅編譯 `qwen4exp`：
-   ```cmd
-   git clone --depth 1 --branch v0.7.1 https://github.com/jesdga95/basalt.git third_party\basalt-src
-   git clone --depth 1 https://github.com/yi-sudo/qwen4-langfix-basalt.git third_party\qwen4-langfix-basalt
-   cd third_party\basalt-src
-   git apply ..\qwen4-langfix-basalt\langfix.patch
-   cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_CUDA_ARCHITECTURES=120 -DBASALT_MODELS=qwen4exp
-   cmake --build build --target basalt --parallel
-   ```
-2. 將編好的 `third_party\basalt-src\bin\basalt.exe` 先在獨立副本試用，再放到 `.\third_party\basalt\bin\basalt.exe`（請先備份原版為 `basalt.official.exe`），並複製 `langfix.bin` 至 `.\third_party\basalt\langfix.bin`。
-3. 在 `.env` 取消下列設定的註解。
-   ```ini
-   BASALT_LANGFIX=./third_party/basalt/langfix.bin
-   ```
-   `Start-Basalt-128K.ps1` 會自動載入該檔案。
+- [Recommended](recommended.md) 已包含支援 LangFix 的引擎與固定版本 `langfix.bin`。
+- 要自行編譯或檢閱 CUDA 變更，依 [完整步驟](recommended.md#從原始碼編譯) 取得固定的原始碼，套用 `langfix.patch`。如只需要 LangFix，可在手動流程中略過 Sampler 補丁。
+- 手動安裝時在 `.env` 將 `BASALT_DIR`、`BASALT_PY312_SCRIPTS` 指向這份建置，並設 `BASALT_LANGFIX=./third_party/manual-basalt/langfix.bin`。保留原本安裝。未套用原生補丁的 Basalt 無法單靠環境變數新增此功能。
 
----
+[第三方來源](../THIRD_PARTY.md) · [驗收](recommended.md#驗證和回復)
