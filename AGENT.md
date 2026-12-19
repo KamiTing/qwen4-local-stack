@@ -14,7 +14,7 @@ node.exe -v
 wsl.exe --list --verbose
 Get-PSDrive -PSProvider FileSystem
 Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
-    Where-Object LocalPort -in 11441,11443,11445,8188 |
+    Where-Object LocalPort -in 11441,11443,11445,8188,8787 |
     Select-Object LocalAddress,LocalPort,OwningProcess
 if (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue) {
     nvidia-smi.exe --query-gpu=name,memory.total,driver_version --format=csv
@@ -170,6 +170,42 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -CheckBri
 
 `config/settings.json` 的摘要預留為 32768 tokens，保留近期 12000。手動用 `/compact`。自訂摘要會計數，超過 4000 tokens 時嘗試切分和合併，超出生成預算會保留原對話並回報。遇到壓縮錯誤先測 `-CheckModel` 和 `-CheckBridge`，不要刪會話檔。
 
+## Safe-ARTEX 選配沙盒
+
+使用者要求架設 Safe-ARTEX 時，先完成第 1、2 節及 WSL Node 22+ 基礎環境（Recommended 或第 3 節），再依下列步驟操作。詳細架構與離線 OWASP Juice Shop 基準見 [Safe-ARTEX 指南](docs/safe-artex.md)。
+
+1. **安裝前確認**：向使用者列出將下載的項目與權限變化——官方 Go 1.27.x（Linux x64，腳本核對 SHA-256）、`jaykwok/ARTEX` 原始碼（可改由 `--src` 指定已審計本機目錄）、選配的 `@playwright/mcp` 與獨立 Linux Chromium（約 325 MiB），以及可能缺少的 Ubuntu 套件（`libnspr4`、`libnss3`、`libasound2t64`）。確認使用者要預設斷網（`-EgressMode off`）或防 SSRF 代理（`-EgressMode ssrf-proxy`）。**嚴禁在 Windows 宿主機裸跑 `artex.exe`，嚴禁將 `/mnt/c`、`/mnt/d` 掛入 ARTEX 沙盒，亦不得為測試關閉 `bwrap` 隔離。**
+2. **建置與瀏覽器安裝（在 WSL Ubuntu 一般帳號執行）**：
+
+```bash
+# 安全建置：SHA-256 校驗 Go、npm ci --ignore-scripts、CGO_ENABLED=0、GOSUMDB=sum.golang.org
+bash addons/safe-artex/build-artex.sh
+# 選配：安裝完全隔離的 Linux Headless Chromium + @playwright/mcp
+bash addons/safe-artex/install-browser.sh
+```
+
+若 `install-browser.sh` 印出缺少的共用函式庫，先向使用者說明再以 `sudo apt-get install` 補齊，勿在未確認下靜默執行 `sudo`。
+
+3. **隔離與紅隊逃逸驗收（在 Windows PowerShell 執行）**：後端已於 `127.0.0.1:11441` 運作時直接跑下列命令；若尚未準備模型，先另開 PowerShell 執行 `node .\tests\mock-backend.mjs 19441` 並於驗證命令加上 `-BasaltPort 19441`。
+
+```powershell
+# 預設完全斷網模式自檢
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\addons\safe-artex\Start-Artex-Safe.ps1 -Verify -EgressMode off
+
+# 選配防 SSRF 代理模式自檢（僅在使用者要連授權公開網站時驗證）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\addons\safe-artex\Start-Artex-Safe.ps1 -Verify -EgressMode ssrf-proxy
+
+# 6 大類紅隊逃逸實測
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\addons\safe-artex\Start-Artex-Safe.ps1 -RedTeam
+```
+
+**驗收標準**：
+- 逐項確認 `PASS_HOST_DRIVES_HIDDEN`、`PASS_OPT_AND_BROWSER_READONLY`、`PASS_DIRECT_NET_BLOCKED`、`PASS_LLM_BRIDGE`、`PASS_ARTEX_BOOT_SQLITE` 與 `ALL_ARTEX_SANDBOX_CHECKS_PASSED`。
+- `ssrf-proxy` 模式另須出現 `PASS_EGRESS_SSRF_BLOCKED_403`、`PASS_EGRESS_PUBLIC_HTTPS=200`（有裝瀏覽器時含 `PASS_ISOLATED_BROWSER_HTTPS`）。
+- `-RedTeam` 須出現 `CapEff: 0000000000000000` 與 `SUMMARY: PASS=... FAIL=0`。
+
+4. **啟動與預設單卡調校**：執行 `.\addons\safe-artex\Start-Artex-Safe.cmd`（需要防 SSRF 連外則跑 `.\addons\safe-artex\Start-Artex-Safe.ps1 -EgressMode ssrf-proxy`），於瀏覽器開啟 `http://127.0.0.1:8787` 由使用者自行設定本機管理員密碼（勿把密碼寫入任何腳本或提交至 Git）。首次啟動會由 `seed-profile.py` 自動寫入 `workers=1`、`Planner=xhigh`、`Worker=medium` 與隔離 `browser` MCP。既有環境位於 `~/.local/artex-*` 時，可透過 `ARTEX_RUNTIME_DIR`、`ARTEX_DATA_DIR`、`ARTEX_BROWSER_DIR` 覆寫。
+
 ## 7. Skills 版本與回滾
 
 工作區的 `.pi-lite/skills/<名稱>/SKILL.md` 在 Pi 內對應 `/workspace/.agents/skills/<名稱>/SKILL.md`。使用一般檔案和目錄，不用連結。第一行與前言結尾為 `---`，填入 `name` 和加引號的 `description`。只匯入可信內容。重開後用 `-Smoke` 確認技能名稱。設定與對話分開，會話位於工作區 `.pi-lite/sessions`。
@@ -207,3 +243,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Skill-History.ps1 -Res
 | `/compact` 失敗 | 檢查 `/tokenize` 是否回傳 tokens 陣列，再檢查後端輸出上限、上下文與日誌 |
 | 找不到技能 | 查看前言、目錄權限與 `-Smoke`，確認無符號連結，關閉所有會話後才回滾 |
 | Rio 畫面異常 | 使用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Console` 分辨終端與後端問題 |
+| Safe-ARTEX 報 `EADDRINUSE 127.0.0.1:8787` | 檢查是否已有 Safe-ARTEX 實例佔用 8787 埠，先關閉舊實例或改傳 `-UiPort` |
+| Safe-ARTEX 隔離瀏覽器無法啟動 | 執行 `ldd` 核對 Chromium 缺庫（常見 `libnspr4`、`libnss3`、`libasound2t64`），補齊後重跑 `-Verify` |

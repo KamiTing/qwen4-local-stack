@@ -1,6 +1,6 @@
 # Qwen4 Local Stack
 
-在 Windows 上使用本機 Qwen4，讓 Pi 跑在 WSL2 Ubuntu 的 Bubblewrap 沙盒。預設先安裝純文字工作環境，可以先驗證隔離和 Pi 載入，再準備模型。模型、瀏覽器、圖像工具和分析套件不隨 Git 倉庫下載。
+在 Windows 上使用本機 Qwen4，讓 Pi（以及選配的 Safe-ARTEX）跑在 WSL2 Ubuntu 的 Bubblewrap 沙盒。預設先安裝純文字工作環境，可以先驗證隔離和 Pi 載入，再準備模型。模型、瀏覽器、圖像工具、ARTEX 執行檔和分析套件不隨 Git 倉庫下載。
 
 **[安裝與設定指南 AGENT.md](AGENT.md)** · [選配與工作流](docs/addons.md) · [Safe-ARTEX 沙盒](docs/safe-artex.md) · [隔離及資料邊界](SECURITY.md) · [第三方來源](THIRD_PARTY.md)
 
@@ -51,6 +51,30 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 | `lab` | 使用外部實驗服務，沿用 base 隔離 | 自行準備 [Basalt 0.7.3](experiments/basalt/0.7.3/README.md) |
 
 功能可組合，例如 `PROFILE=daily,analysis`。`DISABLE_FEATURES=browser,clipboard` 可取消個別權限。設定檔只選功能，後端和補丁要獨立指定。`lab` 與 `daily` 互斥。
+
+## Safe-ARTEX 獨立安全沙盒（選配）
+
+在與本倉共用的本機 Qwen4 後端（`127.0.0.1:11441`）上，以 **零 Docker、零 PostgreSQL、零 Windows 磁碟掛載（無 `/mnt/c`、`/mnt/d`）** 的 `bwrap --unshare-all` 沙盒執行嵌入式 SQLite 版 [ARTEX](https://github.com/jaykwok/ARTEX) 與完全隔離的 Linux Headless Chromium。預設完全斷網，僅在授權測試需要時開啟防 SSRF 代理。
+
+```bash
+# 1. 在 WSL 安全編譯 ARTEX（SHA-256 校驗 Go + npm ci --ignore-scripts + CGO_ENABLED=0）
+bash addons/safe-artex/build-artex.sh
+# 2. 選配：安裝獨立唯讀 Linux Headless Chromium + @playwright/mcp
+bash addons/safe-artex/install-browser.sh
+```
+
+```powershell
+# 3. 驗證沙盒隔離與 6 大類紅隊逃逸自檢（需先啟動本機模型或 mock-backend）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\addons\safe-artex\Start-Artex-Safe.ps1 -Verify
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\addons\safe-artex\Start-Artex-Safe.ps1 -RedTeam
+
+# 4. 啟動（預設完全斷網；連授權公開網站可加 -EgressMode ssrf-proxy）
+.\addons\safe-artex\Start-Artex-Safe.cmd
+```
+
+> **交給 Agent 架設 Safe-ARTEX**：請依此倉庫的 `AGENT.md`（Safe-ARTEX 選配沙盒章節）與 `docs/safe-artex.md` 檢查環境，先列出會下載的相依項（Go、ARTEX 原始碼、Playwright Chromium 與缺少的 Linux 共用函式庫）並取得確認後再建置；完成 `-Verify`（`off` 與 `ssrf-proxy`）及 `-RedTeam` 驗證，不要掛載 Windows 磁碟，最後回報命令、結果與未驗證項目。
+
+**[Safe-ARTEX 完整架設與調校指南](docs/safe-artex.md)** · [Agent 操作步驟](AGENT.md#safe-artex-選配沙盒)
 
 ### 目錄
 
