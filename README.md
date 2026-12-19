@@ -2,7 +2,7 @@
 
 在 Windows 上使用本機 Qwen4，讓 Pi 跑在 WSL2 Ubuntu 的 Bubblewrap 沙盒。預設先安裝純文字工作環境，可以先驗證隔離和 Pi 載入，再準備模型。模型、瀏覽器、圖像工具和分析套件不隨 Git 倉庫下載。
 
-**[安裝與設定指南 AGENT.md](AGENT.md)** · [選配與工作流](docs/addons.md) · [隔離及資料邊界](SECURITY.md) · [第三方來源](THIRD_PARTY.md)
+**[安裝與設定指南 AGENT.md](AGENT.md)** · [選配與工作流](docs/addons.md) · [Safe-ARTEX 沙盒](docs/safe-artex.md) · [隔離及資料邊界](SECURITY.md) · [第三方來源](THIRD_PARTY.md)
 
 ## Recommended 一鍵安裝
 
@@ -60,7 +60,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 | `core/sandbox/` | 工作目錄偵測、權限與啟動前檢查 |
 | `core/skill-history/` | 自動版本、回滾和測試 |
 | `config/` | 安裝組合、模型參數與快捷鍵模板 |
-| `addons/` | 終端、網路、圖像與靜態分析擴充 |
+| `addons/` | 終端、網路、圖像、靜態分析與 [Safe-ARTEX](docs/safe-artex.md) 擴充 |
 | `backends/`、`experiments/`、`patches/` | 分版本補丁及 llama.cpp 相容補丁 |
 | `skills/`、`recipes/` | 技能初始內容、外部來源與 LoRA 配方 |
 | `scripts/` | Windows 後端、模型建置、影像橋接 |

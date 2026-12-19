@@ -1,0 +1,15 @@
+{
+  "database": {
+    "path": "/artex/data/artex.sqlite"
+  },
+  "skill_dir": "/artex/data/skills",
+  "runtime": {
+    "tool_wait_seconds": 120,
+    "tool_timeout_seconds": 1800,
+    "no_output_seconds": 0,
+    "mcp_concurrency": 5,
+    "mcp_failure_threshold": 5,
+    "mcp_cooldown_seconds": 60,
+    "recipe_dir": "/opt/artex/tools"
+  }
+}

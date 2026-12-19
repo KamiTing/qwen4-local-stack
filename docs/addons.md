@@ -63,3 +63,7 @@ python.exe .\scripts\image\download_qwen_image21.py --out .\models\image\qwen-im
 2. 複製 `recipes/lora/qwen21.json` 為 `recipes/lora/qwen21.local.json`。在 .env 設 `IMAGE_ENGINE=comfy`、`IMAGE_RECIPE=./recipes/lora/qwen21.local.json`。配方的前三個檔名必須符合節點清單。
 3. 先以空的 `loras` 測試。之後把選定權重放入 ComfyUI 的 `models/loras`。配方可填 `"loras": ["first.safetensors", "second.safetensors"]`。按陣列順序串接，同用 `strength`，範圍為 0 到 2。步數由工具輸入，限制 4 到 50。私有設定檔、圖片及權重不提交。
 4. 啟動 Pi，要求生成一張簡單的靜物測試圖，檢查工作區 `outputs/images`。目前公開橋接支援文字生圖。圖片編輯、人物姿勢圖庫和使用者的私人提示需另行整合。
+
+## Safe-ARTEX 獨立安全沙盒
+
+若需要在同一套本機 Qwen4 後端上以零 Docker、無 Windows 磁碟掛載、獨立 Headless Chromium 的方式執行 ARTEX，請參閱 [Safe-ARTEX 隔離沙盒架設指南](safe-artex.md)。此模組完全獨立於 Pi 工作區，預設完全斷網，按需透過防 SSRF Unix Socket 代理連外。
