@@ -1,0 +1,15 @@
+{
+  "defaultProvider": "llamacpp",
+  "defaultModel": "qwen4-mtp:128k",
+  "defaultThinkingLevel": "xhigh",
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 32768,
+    "keepRecentTokens": 12000
+  },
+  "terminal": {
+    "showImages": true,
+    "bigImages": false,
+    "imageWidthCells": 60
+  }
+}

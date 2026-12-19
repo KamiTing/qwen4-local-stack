@@ -1,0 +1,4 @@
+# Merge into your Rio configuration after installing the font.
+[fonts]
+family = "Sarasa Term TC"
+size = 20

@@ -45,31 +45,10 @@ $pidFile    = Join-Path $logDir 'llama-128k.pid'
 $outLog     = Join-Path $logDir 'llama-128k.out.log'
 $errLog     = Join-Path $logDir 'llama-128k.err.log'
 
-function Stop-Llama128K {
-    if (Test-Path $pidFile) {
-        $pidVal = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
-        if ($pidVal -match '^\d+$') {
-            $proc = Get-Process -Id ([int]$pidVal) -ErrorAction SilentlyContinue
-            if ($proc -and $proc.ProcessName -eq 'llama-server') {
-                Stop-Process -Id $proc.Id -Force
-                Start-Sleep -Milliseconds 500
-            }
-        }
-        Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
-    }
-    Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like "*--port $port*" -or $_.CommandLine -like '*qwen4-mtp:128k*' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    for ($w = 0; $w -lt 30; $w++) {
-        if (-not (Get-Process llama-server -ErrorAction SilentlyContinue)) { break }
-        Start-Sleep -Milliseconds 400
-    }
-}
-
+. "$repoRoot\scripts\managed-process.ps1"
 if ($Stop) {
-    Stop-Llama128K
-    Write-Host "Stopped llama-server 128K (port $port)."
-    exit 0
+    Stop-StackProcess -Record $pidFile -Expected $llamaSrv -Port $port
+    return
 }
 
 $alreadyHealthy = $false
@@ -83,7 +62,7 @@ if (-not $alreadyHealthy) {
     if (-not (Test-Path $modelGguf)) { throw "Main model GGUF not found at: $modelGguf (download with scripts\model\download_qwen4.py)" }
     if (-not (Test-Path $draftGguf)) { throw "MTP draft GGUF not found at: $draftGguf (build with scripts\mtp\fetch_mtp.py & build_mtp_gguf.py)" }
 
-    Stop-Llama128K
+    Assert-PortAvailable -Port $port
     $env:QWEN4_LOOP_K = $loopK
 
     $argsList = @(
@@ -110,9 +89,9 @@ if (-not $alreadyHealthy) {
         Write-Warning "mmproj not found at $mmprojGguf; starting in text-only mode."
     }
 
-    $p = Start-Process -FilePath $llamaSrv -ArgumentList $argsList -PassThru -WindowStyle Hidden `
+    $p = Start-Process -FilePath $llamaSrv -ArgumentList @($argsList | ForEach-Object { if ("$_" -match '\s') { '"' + $_ + '"' } else { "$_" } }) -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-    Set-Content -Path $pidFile -Value $p.Id -Encoding ascii
+    Save-StackProcess -Process $p -Record $pidFile -Port $port
 
     $ready = $false
     for ($i = 0; $i -lt 180; $i++) {

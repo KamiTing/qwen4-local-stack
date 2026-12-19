@@ -1,0 +1,19 @@
+{
+  "base": [],
+  "daily": [
+    "rio",
+    "images",
+    "web",
+    "git-clone",
+    "browser",
+    "clipboard"
+  ],
+  "analysis": [
+    "static-analysis"
+  ],
+  "illustration": [
+    "images",
+    "image"
+  ],
+  "lab": []
+}

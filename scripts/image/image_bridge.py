@@ -1,4 +1,4 @@
-import datetime, json, os, pathlib, random, subprocess, threading, time, urllib.request
+import uuid, json, os, pathlib, random, subprocess, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -47,29 +47,10 @@ def wait_port_closed(url, timeout_s=15.0):
     return not http_ok(url, timeout=1)
 
 
-def wait_processes_gone(names_csv, timeout_s=15.0):
-    ps_cmd = (
-        f"$deadline = (Get-Date).AddSeconds({int(timeout_s)}); "
-        f"while ((Get-Date) -lt $deadline) {{ "
-        f"  $p = Get-Process {names_csv} -ErrorAction SilentlyContinue; "
-        f"  if (-not $p) {{ exit 0 }}; "
-        f"  Start-Sleep -Milliseconds 400 "
-        f"}}; "
-        f"if (Get-Process {names_csv} -ErrorAction SilentlyContinue) {{ exit 1 }} else {{ exit 0 }}"
-    )
-    res = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", ps_cmd],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=timeout_s + 5,
-        creationflags=NO_WINDOW,
-    )
-    return res.returncode == 0
-
-
 def detect_and_unload_llm():
     """Stop active local LLM (Basalt or llama-server) and wait for full VRAM/RAM release before generating."""
+    if BACKEND == 'external' or os.environ.get('IMAGE_SWAP') != '1':
+        return None
     if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/v1/models") or http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
         res = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script(), "-Stop"],
@@ -83,8 +64,8 @@ def detect_and_unload_llm():
         if res.returncode != 0:
             raise RuntimeError(f"Failed to stop active LLM backend (exit {res.returncode}): {(res.stderr or '').strip()[:300]}")
         wait_port_closed(f"http://127.0.0.1:{LLAMA_PORT}/v1/models", timeout_s=15.0)
-        if not wait_processes_gone("basalt,llama-server", timeout_s=15.0):
-            raise RuntimeError("Timed out waiting for basalt / llama-server to release RAM/VRAM")
+        if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/v1/models"):
+            raise RuntimeError("Backend is still active")
         time.sleep(1.5)
         return BACKEND
     return None
@@ -134,6 +115,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "busy": GEN_LOCK.locked(),
+                "stack": os.environ.get("IMAGE_INSTANCE"),
                 "sd_cli_ready": SD_CLI.exists(),
                 "default_model": "qwen-image-2.1",
                 "available_models": {
@@ -145,6 +127,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
+        if self.headers.get("Origin") or self.headers.get_content_type() != "application/json" or self.headers.get("Host") != f"127.0.0.1:{IMAGE_BRIDGE_PORT}":
+            self.send_json(403, {"error": "Only local JSON requests accepted"})
+            return
         if self.path != "/generate":
             self.send_json(404, {"error": "Not found"})
             return
@@ -174,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             if seed < 0:
                 seed = random.randint(1, 2147483647)
 
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            ts = uuid.uuid4().hex
             if model_key == "qwen-image-2.1":
                 steps = 8
                 cfg = float(body.get("cfg_scale", 1.0))
@@ -237,11 +222,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": str(e)})
                 return
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
+                if os.environ.get("IMAGE_ENGINE") == "comfy":
+                    from comfy import render
+                    render(out_path, prompt, width, height, seed, int(body.get("steps", 20)))
+                    model_key, model_label = "comfy", "ComfyUI"
+                    steps = max(4,min(50,int(body.get("steps",20))))
+                    proc = subprocess.CompletedProcess([],0)
+                else:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
                 if proc.returncode != 0 or not out_path.exists():
                     tail = (proc.stderr or proc.stdout)[-800:]
                     self.send_json(500, {"error": f"sd-cli failed (code {proc.returncode})", "log": tail})
                     return
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)[:512]})
+                return
             finally:
                 restore_llm(prev_llm)
 

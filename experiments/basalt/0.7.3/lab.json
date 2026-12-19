@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 11443
+  },
+  "engine": {
+    "kv": "int8",
+    "max-context": 131072,
+    "pool-workers": 8,
+    "resident-budget-gib": 9,
+    "ram-reserve-mib": 256,
+    "conversation-cache-mib": 0,
+    "checkpoint-pool-mib": 256,
+    "drafter": "mtp"
+  },
+  "models": [
+    {
+      "model": "",
+      "alias": "qwen4-mtp:128k",
+      "vision": "dynamic",
+      "max-running": 1,
+      "fit-max-tokens": true
+    }
+  ]
+}

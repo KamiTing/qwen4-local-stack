@@ -36,3 +36,16 @@ node_modules/
 # OS / Editor
 .DS_Store
 Thumbs.db
+*.sqlite*
+*.db
+*.bak
+*.key
+*.pem
+*.local.*
+outputs/
+work/
+backups/
+.agents/
+.codex/
+.env.*
+!.env.example

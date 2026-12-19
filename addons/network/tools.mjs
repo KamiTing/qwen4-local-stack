@@ -1,29 +1,78 @@
+import http from "node:http";
+import fs from "node:fs";
 import { Type } from "typebox";
 
 const GATEWAY_BASE = process.env.PI_WEB_GATEWAY_URL || "http://127.0.0.1:8080";
+const STOP_BASALT_FLAG = "/workspace/.pi-lite/stop-basalt.flag";
 
-async function postGateway(path, payload, signal) {
-  const res = await fetch(`${GATEWAY_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
+function postGateway(reqPath, payload, signal, timeoutMs = 900000) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(`${GATEWAY_BASE}${reqPath}`);
+    const body = Buffer.from(JSON.stringify(payload), "utf8");
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: Number(url.port || 80),
+        path: `${url.pathname}${url.search}`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": body.length,
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let data;
+          try {
+            data = JSON.parse(text);
+          } catch {
+            data = { error: text || `HTTP ${res.statusCode}` };
+          }
+          if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+            reject(new Error(data.error || `Gateway returned HTTP ${res.statusCode}`));
+            return;
+          }
+          resolve(data);
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`Gateway request timed out after ${Math.round(timeoutMs / 1000)}s`));
+    });
+    const onAbort = () => req.destroy(new Error("Request aborted"));
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    req.on("close", () => signal?.removeEventListener("abort", onAbort));
+    req.on("error", reject);
+    req.end(body);
   });
-  const text = await res.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = { error: text || `HTTP ${res.status}` };
-  }
-  if (!res.ok) {
-    throw new Error(data.error || `Gateway returned HTTP ${res.status}`);
-  }
-  return data;
 }
 
 export default function webToolsExtension(pi) {
-  pi.registerTool({
+  const has=name=>(process.env.FEATURES||'').split(',').includes(name);
+  pi.registerCommand("stop", {
+    description: "Exit Pi and request shutdown of a stack-owned backend.",
+    handler: async (_args, ctx) => {
+      try {
+        fs.mkdirSync("/workspace/.pi-lite", { recursive: true });
+        fs.writeFileSync(STOP_BASALT_FLAG, new Date().toISOString());
+        ctx.ui.notify("/stop: exiting Pi — requesting shutdown if owned.", "info");
+      } catch (err) {
+        ctx.ui.notify(`/stop: failed to write flag (${err?.message ?? err}); Basalt may stay loaded.`, "error");
+      }
+      ctx.shutdown();
+    },
+  });
+
+  if(has("web")) pi.registerTool({
     name: "web_search",
     label: "Web Search",
     description:
@@ -98,7 +147,7 @@ export default function webToolsExtension(pi) {
     },
   });
 
-  pi.registerTool({
+  if(has("web")) pi.registerTool({
     name: "web_fetch",
     label: "Web Fetch",
     description:
@@ -164,98 +213,26 @@ export default function webToolsExtension(pi) {
     },
   });
 
-  if (process.env.ENABLE_IMAGE_BRIDGE === "1") {
-  pi.registerTool({
-    name: "generate_image",
-    label: "Generate Image (Uncensored Qwen-Image-2.1 / Chroma)",
-    description:
-      "Generate an image locally using the uncensored Qwen-Image-2.1-Turbo (default, supports Traditional Chinese text rendering) or Chroma1-HD model, saving a PNG under /workspace/outputs/images/.",
-    promptSnippet: "Generate an uncensored local image (default: Qwen-Image-2.1-Turbo) and return the saved PNG path",
-    promptGuidelines: [
-      "Use generate_image whenever the user asks to draw, create, or generate an image.",
-      "Default model 'qwen-image-2.1' natively understands both Traditional Chinese and English and accurately renders Traditional Chinese text in images; use rich visual descriptions (subject, lighting, composition, style, exact text in quotes if any).",
-      "Only set model='chroma' if the user explicitly asks for Chroma1-HD (and use English prompts for Chroma).",
-      "Both models are local uncensored models; faithfully reflect the user's requested scene without adding unnecessary refusals.",
-      "Always report the saved Windows path (host_path) and workspace path back to the user.",
-    ],
-    parameters: Type.Object({
-      prompt: Type.String({ description: "Detailed visual prompt (Traditional Chinese or English for qwen-image-2.1; English for chroma)" }),
-      model: Type.Optional(
-        Type.Union([Type.Literal("qwen-image-2.1"), Type.Literal("chroma")], {
-          description: "Image model to use: 'qwen-image-2.1' (default, fastest & highest quality) or 'chroma' (Chroma1-HD)",
-        }),
-      ),
-      negative_prompt: Type.Optional(
-        Type.String({ description: "Things to avoid (used by chroma only)" }),
-      ),
-      width: Type.Optional(
-        Type.Number({ description: "Image width in pixels, multiple of 64 (512-1536, default 1024)", minimum: 512, maximum: 1536 }),
-      ),
-      height: Type.Optional(
-        Type.Number({ description: "Image height in pixels, multiple of 64 (512-1536, default 1024)", minimum: 512, maximum: 1536 }),
-      ),
-      steps: Type.Optional(
-        Type.Number({ description: "Sampling steps (ignored for qwen-image-2.1 which uses fixed 8-step turbo; 8-40 for chroma)", minimum: 8, maximum: 40 }),
-      ),
-      cfg_scale: Type.Optional(
-        Type.Number({ description: "CFG guidance scale (default 1.0 for qwen-image-2.1, 4.0 for chroma)", minimum: 1.0, maximum: 8.0 }),
-      ),
-      seed: Type.Optional(
-        Type.Number({ description: "Random seed (-1 for random)" }),
-      ),
-    }),
-    async execute(_toolCallId, params, signal, onUpdate) {
-      const prompt = String(params.prompt || "").trim();
-      if (!prompt) {
-        return {
-          content: [{ type: "text", text: "Error: prompt must not be empty." }],
-          details: { error: "empty_prompt" },
-        };
-      }
-      const modelKey = params.model || "qwen-image-2.1";
-      onUpdate?.({
-        content: [{ type: "text", text: `Generating image with ${modelKey} (auto-swapping GPU)...` }],
-        details: { status: "generating", model: modelKey, prompt },
-      });
 
-      const payload = {
-        prompt,
-        model: modelKey,
-        width: params.width ?? 1024,
-        height: params.height ?? 1024,
-        seed: params.seed ?? -1,
-      };
-      if (params.negative_prompt !== undefined) payload.negative_prompt = params.negative_prompt;
-      if (params.steps !== undefined) payload.steps = params.steps;
-      if (params.cfg_scale !== undefined) payload.cfg_scale = params.cfg_scale;
-
-      const data = await postGateway("/image/generate", payload, signal);
-
-      if (!data.ok) {
-        return {
-          content: [{ type: "text", text: `Image generation failed: ${data.error || "unknown error"}` }],
-          details: data,
-        };
-      }
-
-      const summary = [
-        `Image generated successfully!`,
-        `Model: ${data.model}`,
-        `Windows Path: ${data.host_path}`,
-        `Workspace Path: ${data.workspace_path}`,
-        `Resolution: ${data.width}x${data.height} | Steps: ${data.steps} | CFG: ${data.cfg_scale} | Seed: ${data.seed}`,
-        `Elapsed (incl. GPU swap): ${data.elapsed_s}s`,
-      ].join("\n");
-
-      return {
-        content: [{ type: "text", text: summary }],
-        details: data,
-      };
-    },
+  if(has("browser")) pi.registerTool({
+    name:"browser",label:"Browser",description:"Render one public HTML page without scripts or subresources. Use a final URL. Save screenshot in outputs/browser.",
+    parameters:Type.Object({url:Type.String()}),
+    async execute(id, args, signal) {
+      const {text,png}=await postGateway("/browser",args,signal);
+      const file="/workspace/outputs/browser/page-"+Date.now()+".png";
+      fs.writeFileSync(file,Buffer.from(png,"base64"),{flag:"wx"});
+      return {content:[{type:"text",text:file+"\n"+text}],details:{file}};
+    }
   });
-  }
-
-  pi.registerTool({
+  if(has("image")) pi.registerTool({
+    name:"generate_image",label:"Generate image",description:"Create a local image in outputs/images with the configured engine.",
+    parameters:Type.Object({prompt:Type.String(),width:Type.Optional(Type.Integer()),height:Type.Optional(Type.Integer()),seed:Type.Optional(Type.Integer()),steps:Type.Optional(Type.Integer())}),
+    async execute(id,args,signal){
+      const result=await postGateway("/image/generate",args,signal);
+      return {content:[{type:"text",text:result.workspace_path||JSON.stringify(result)}],details:result};
+    }
+  });
+  if(has("git-clone")) pi.registerTool({
     name: "git_clone",
     label: "Git Clone Repo",
     description:
@@ -263,12 +240,12 @@ export default function webToolsExtension(pi) {
     promptSnippet: "Clone a public https:// git repository into /workspace",
     promptGuidelines: [
       "Use git_clone whenever the user asks to download or clone a Git repository; direct `git clone` in bash cannot access the internet because network is blocked inside the sandbox.",
-      "Always pass a public https:// repository URL and an optional relative dest inside /workspace (default: repos/<repo-name>).",
+      "Always pass a public https:// repository URL and an optional dest under repos/incoming (default: repos/incoming/<repo-name>).",
     ],
     parameters: Type.Object({
       url: Type.String({ description: "Public https:// Git repository URL (e.g. https://github.com/owner/repo)" }),
       dest: Type.Optional(
-        Type.String({ description: "Relative destination path inside /workspace (default: repos/<repo-name>)" }),
+        Type.String({ description: "New checkout under repos/incoming (default: repos/incoming/<repo-name>)" }),
       ),
       branch: Type.Optional(Type.String({ description: "Optional branch or tag name to clone" })),
       depth: Type.Optional(

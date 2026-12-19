@@ -1,214 +1,54 @@
-# Qwen4-35B-A3B MTP 128K + Pi Lite 隔離沙盒（WSL2 + bwrap，免 Docker）
+# Qwen4 Local Stack
 
-一套可從零重現的本機 **Qwen4-35B-A3B-Uncensored 128K** 推論與代理環境，支援雙後端切換：
+在 Windows 上使用本機 Qwen4，讓 Pi 跑在 WSL2 Ubuntu 的 Bubblewrap 沙盒。預設先安裝純文字工作環境，可以先驗證隔離和 Pi 載入，再準備模型。模型、瀏覽器、圖像工具和分析套件不隨 Git 倉庫下載。
 
-- **推薦主力（RTX 50 系列 Blackwell）：Basalt 128K + MTP（NVFP4）**：支援 **131,072 tokens（128K）** 上下文、`--kv int8`、`--vision dynamic`（平時 0 VRAM）、內建 MTP 與 DFlash2 草稿頭；在 12 GB RTX 5070 Ti 筆電＋32 GB RAM 上實測繁中 `thinking high` 達 **`127–133 tok/s`**（比 `llama.cpp` 快約 3 倍）。
-- **相容後端（RTX 30/40 系列）：自訂 `llama.cpp` Patch（MTP + Loop 推論）**：支援 128K `q8_0` KV、Flash Attention、MTP Draft 加速（繁中 `thinking high` 約 `44 tok/s`）與視覺輸入（`mmproj`）。
-- **Pi Lite 輕量安全沙盒（WSL2 + `bwrap`，免 Docker）**：不需安裝 Docker Desktop；透過 `bwrap --unshare-net --unshare-pid` 完全斷直連外網、根目錄唯讀、隱藏宿主個人目錄，並經由 Unix Socket 橋接 `gateway-unix.mjs` 提供受控模型轉發、防 SSRF 的 `web_search` / `web_fetch`、`git_clone`（限 HTTPS、禁用 hooks、鎖定 workspace）與本機生圖工具，0.5 秒啟動且大幅節省 RAM。
+**[安裝與設定指南 AGENT.md](AGENT.md)** · [選配與工作流](docs/addons.md) · [隔離及資料邊界](SECURITY.md) · [第三方來源](THIRD_PARTY.md)
 
-> 本倉庫不含任何大型權重檔（`*.basalt`、`*.gguf`、`*.safetensors`）或編譯產物，所有檔案均可透過下列步驟從公開來源下載與建置。
+### 交給 Agent 安裝
 
----
+把下列要求交給能使用 Windows PowerShell 的 Agent。
 
-## 系統需求
+> 請依此倉庫的 AGENT.md 檢查環境，先安裝 base 並完成沙盒與 Pi 載入驗證。保留現有工作區與模型服務。請先列出缺少的項目、下載大小和新增的權限，再決定要加裝哪些選配。最後列出命令、結果和未驗證項目。
 
-- **作業系統**：Windows 10/11（PowerShell 5.1+）
-- **硬體建議**：NVIDIA GPU（CUDA）、建議 12 GB+ VRAM 與 32 GB+ 系統 RAM（可透過 `.env` 調整 `BASALT_RESIDENT_BUDGET_GIB` 或 `QWEN4_N_CPU_MOE`）
-- **工具**：
-  - WSL2（Ubuntu）與 `bubblewrap`（`sudo apt install -y bubblewrap`）
-  - Node.js（Windows 端，供 WSL→Windows loopback 橋接 `win-tcp-pipe.cjs` 使用）
-  - Python 3.12+（Basalt 前端；可用 `uv venv --python 3.12` 建立）
-  - *(僅編譯 `llama.cpp` / `stable-diffusion.cpp` 時需要)* Git、CMake、Ninja、Visual Studio 2022 Build Tools（C++ 桌面開發）、CUDA Toolkit
+### 快速開始
 
----
-
-## 從零開始建置步驟
-
-### 步驟 1：Clone 並建立設定檔
+已安裝 Git、Windows Node.js、WSL2 Ubuntu 和 [Linux 相依套件](AGENT.md#2-準備-wsl-環境) 時，在 PowerShell 執行下列命令。初次安裝用全新的目錄，舊版使用者請先讀 [遷移說明](AGENT.md#8-升級和遷移)。
 
 ```powershell
-git clone <your-repo-url> qwen4-local-stack
-cd qwen4-local-stack
-copy .env.example .env
+git clone https://github.com/KamiTing/qwen4-local-stack.git
+Set-Location qwen4-local-stack
+Copy-Item .env.example .env
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Plan
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 ```
 
-打開 `.env`，依你的環境調整：
-- `CUDA_ARCH`：改成你的 GPU Compute Capability（例如 RTX 4090 填 `89`，RTX 5090 填 `120`）。
-- `WORKSPACE_DIR`：要掛載給 Pi 作為 `/workspace` 的宿主目錄（預設 `.` 即本倉庫根目錄）。
-- `QWEN4_N_CPU_MOE`：放在 CPU 的 MoE 層數（VRAM 越大可調越小以加速；12 GB VRAM 實測穩跑預設值 `32`，若顯存更緊可調高至 `34`）。
-- 投機解碼預設採 `--spec-type draft-mtp --spec-draft-n-max 1` 搭配 `q8_0` KV Cache（實測在繁中 `thinking high` 場景達 `44+ tok/s`，明顯優於 `n_max=2/3` 與 DFlash2）。
+看到 `SANDBOX_OK` 和 `PI_RPC_OK` 表示基礎環境可用。預設 `QWEN4_BACKEND=external`。有相容服務可直接連線，沒有服務請依 [後端設定](AGENT.md#4-選擇文字後端) 準備 Basalt 或 llama.cpp。完成後雙擊 `Start-Pi.cmd`。
 
----
+### 選擇安裝內容
 
-### 步驟 2A（推薦：RTX 50 系列 Blackwell）：安裝 Basalt 128K + MTP（免編譯）
+| `PROFILE` | 啟用哪些功能 | 另外準備 |
+|---|---|---|
+| `base` | Pi 1.8.0、分段摘要、隔離工作區、可寫 Skills 與主機端版本管理 | 一個本機聊天及計數服務 |
+| `daily` | 加入 Rio、圖片顯示、剪貼簿、網頁、Git 和靜態網頁截圖 | Rio 可選，瀏覽器另下載 Chromium |
+| `analysis` | 加入授權檔案的靜態檢視與報告 | Ghidra、Corvus、JDK，由安裝程式核對雜湊 |
+| `illustration` | 加入圖片顯示與圖像橋接 | sd-cli 或已運作的 ComfyUI、使用者提供的權重 |
+| `lab` | 使用外部實驗服務，沿用 base 隔離 | 自行準備 [Basalt 0.7.3](experiments/basalt/0.7.3/README.md) |
 
-需求：NVIDIA RTX 50 系列（`sm_120`）、CUDA 13 驅動與工具包、32 GB+ 系統 RAM。
+功能可組合，例如 `PROFILE=daily,analysis`。`DISABLE_FEATURES=browser,clipboard` 可取消個別權限。設定檔只選功能，後端和補丁要獨立指定。`lab` 與 `daily` 互斥。
 
-1. 下載官方預編譯 Windows 版 `basalt-v0.7.1-windows-x64.zip`（[jesdga95/basalt releases](https://github.com/jesdga95/basalt/releases)）並解壓至 `.\third_party\basalt\`。
-2. 建立獨立 Python 3.12 虛擬環境（Basalt 前端要求 Python 3.12+）：
-   ```powershell
-   uv venv --python 3.12 .\third_party\basalt\.venv312 --seed
-   .\third_party\basalt\.venv312\Scripts\pip.exe install -r .\third_party\basalt\requirements.txt
-   ```
-3. 下載 `Qwen4-35B-A3B-Uncensored-NVFP4.basalt`（43.0 GiB，內建無審查 NVFP4 主模型＋MTP＋DFlash2＋Vision；LFS SHA-256：`262909db6ae9f1208f942e2c5342b33df2d0e342db55619a126bbf47b1d2165c`）：
-   ```powershell
-   hf download aurel92/Qwen4-35B-A3B-Uncensored-Basalt Qwen4-35B-A3B-Uncensored-NVFP4.basalt --local-dir .\models
-   ```
-4. 確認 `.env` 為 `QWEN4_BACKEND=basalt`、`QWEN4_CTX_SIZE=131072`、`BASALT_DRAFTER=mtp`、`BASALT_RESIDENT_BUDGET_GIB=9`（12 GB VRAM＋32 GB RAM 實測黃金設定：`checkpoint-pool-mib: 256`、`ram-reserve-mib: 256`、`conversation-cache-mib: 0`，繁中 `thinking high` 達 **`127–133 tok/s`**、114K 滿載＋1080p 讀圖 **`107.8 tok/s`**、常態剩 `8 GB` RAM），單獨啟停指令：
-   ```powershell
-   .\scripts\Start-Basalt-128K.ps1          # 啟動
-   .\scripts\Start-Basalt-128K.ps1 -Stop    # 停止
-   ```
-   完成後可直接跳到 **步驟 5** 啟動 Pi Lite 輕量沙盒！
+### 目錄
 
-#### （選用）啟用 `qwen4-langfix` 修正繁中混簡／多語混字
+| 路徑 | 用途 |
+|---|---|
+| `core/agent/` | 主機橋接、Pi 入口、模型路由與分段摘要 |
+| `core/sandbox/` | 工作目錄偵測、權限與啟動前檢查 |
+| `core/skill-history/` | 自動版本、回滾和測試 |
+| `config/` | 安裝組合、模型參數與快捷鍵模板 |
+| `addons/` | 終端、網路、圖像與靜態分析擴充 |
+| `backends/`、`experiments/`、`patches/` | 分版本補丁及 llama.cpp 相容補丁 |
+| `skills/`、`recipes/` | 技能初始內容、外部來源與 LoRA 配方 |
+| `scripts/` | Windows 後端、模型建置、影像橋接 |
+| `tests/`、`docs/` | 模擬服務、隔離檢查、安裝與維護指南 |
 
-Qwen4-35B-A3B 在繁體中文或日／韓／歐語回覆時偶爾會夾雜簡體字。若想根治此問題（不改動 `.basalt` 權重、僅佔 **`28.7 MiB` VRAM**、MTP 實測維持 **`117–129 tok/s`** 幾乎無降速），可套用 [yi-sudo/qwen4-langfix-basalt](https://github.com/yi-sudo/qwen4-langfix-basalt)（v4，30 語言＋信心閘門）自行編譯 `basalt.exe`：
-
-1. 下載 `jesdga95/basalt`（`v0.7.1`）與 `yi-sudo/qwen4-langfix-basalt`，套用 `langfix.patch`（0 衝突）並以 VS 2022 + CUDA 13 僅編譯 `qwen4exp`：
-   ```cmd
-   git clone --depth 1 --branch v0.7.1 https://github.com/jesdga95/basalt.git third_party\basalt-src
-   git clone --depth 1 https://github.com/yi-sudo/qwen4-langfix-basalt.git third_party\qwen4-langfix-basalt
-   cd third_party\basalt-src
-   git apply ..\qwen4-langfix-basalt\langfix.patch
-   cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_CUDA_ARCHITECTURES=120 -DBASALT_MODELS=qwen4exp
-   cmake --build build --target basalt --parallel
-   ```
-2. 將編好的 `third_party\basalt-src\bin\basalt.exe` 覆蓋至 `.\third_party\basalt\bin\basalt.exe`（建議先備份原版為 `basalt.official.exe`），並複製 `langfix.bin` 至 `.\third_party\basalt\langfix.bin`。
-3. 在 `.env` 取消註解：
-   ```ini
-   BASALT_LANGFIX=./third_party/basalt/langfix.bin
-   ```
-   `Start-Basalt-128K.ps1` 會自動載入該檔案（未設定時與官方版位元組級一致）。
-
----
-
-### 步驟 2B（備用：RTX 30/40 系列）：編譯已套用 Patch 的 `llama.cpp`（`.env` 設 `QWEN4_BACKEND=llamacpp`）
-
-執行建置腳本（會自動 clone `ggml-org/llama.cpp@2ed8d09`、套用 `patches/llama-cpp-qwen4-loop.patch` 並編譯 `llama-server`、`llama-quantize`、`llama-cli`）：
-
-```powershell
-# 若非 RTX 50 系列，先指定 CUDA_ARCH（例如 RTX 40 系列為 89）
-set CUDA_ARCH=89
-.\scripts\build-llama-cpp.cmd
-```
-
-完成後會在 `third_party\llama.cpp\build\bin\` 產生 `llama-server.exe` 與 `llama-quantize.exe`。
-
----
-
-### 步驟 3：下載主模型 GGUF（與選用視覺 mmproj）
-
-```powershell
-# 下載主模型 Q4_K_M (~36 GB，含斷點續傳與 SHA-256 校驗) 與 BF16 mmproj (~900 MB)
-python .\scripts\model\download_qwen4.py --out .\models --with-mmproj
-```
-
-- 模型來源：`OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`（revision `81a0b3d826fcfb27cdc3a04ee91df94218a451d7`，完整 metadata 與 SHA-256 見 `scripts/model/source.json`）。
-
----
-
-### 步驟 4：取得或自建 MTP 128K Draft 模型（Q4_K_M，僅 `llama.cpp` 後端需要）
-
-> **快速選項**：同一個上游倉庫 `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`（revision `81a0b3d826fcfb27cdc3a04ee91df94218a451d7`）已提供預先封裝的 MTP GGUF，可直接下載並在 `.env` 設 `QWEN4_MTP_DRAFT_GGUF=./models/mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf`：
-> ```powershell
-> hf download OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --revision 81a0b3d826fcfb27cdc3a04ee91df94218a451d7 --local-dir .\models
-> ```
-> 若希望完全自行從權重分片重現，請執行以下三步：
-
-1. 從 Hugging Face 分片僅下載 MTP 所需張量（約數 GB，不需下載完整 70GB BF16）：
-   ```powershell
-   python .\scripts\mtp\fetch_mtp.py --download --out .\models\mtp-raw
-   ```
-2. 組裝為獨立 BF16 MTP GGUF（需 `pip install numpy`）：
-   ```powershell
-   python .\scripts\mtp\build_mtp_gguf.py `
-     --src-gguf .\models\Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf `
-     --raw-dir .\models\mtp-raw `
-     --dst-gguf .\models\Qwen4-35B-A3B-Uncensored-MTP-BF16.gguf
-   ```
-3. 使用剛剛編好的 `llama-quantize` 量化為 `Q4_K_M`（約 1.27 GB）：
-   ```powershell
-   .\third_party\llama.cpp\build\bin\llama-quantize.exe `
-     .\models\Qwen4-35B-A3B-Uncensored-MTP-BF16.gguf `
-     .\models\Qwen4-35B-A3B-Uncensored-MTP-Q4_K_M.gguf `
-     Q4_K_M
-   ```
-   量化完成後可刪除暫存的 `.\models\mtp-raw` 與 `Qwen4-35B-A3B-Uncensored-MTP-BF16.gguf`。
-
----
-
-### 步驟 5：安裝並啟動 Pi Lite 輕量沙盒（免 Docker，WSL2 + `bwrap`）
-
-1. 在 WSL2 Ubuntu 中安裝 `bubblewrap`（一次 `sudo`），並於使用者空間安裝 Node `v22.23.5`、Pi `1.8.0`、`rg` 與 `fd`：
-   ```powershell
-   wsl -d Ubuntu -- sudo apt update && sudo apt install -y bubblewrap
-   wsl -d Ubuntu -- bash ./pi-lite/setup-wsl-runtime.sh
-   ```
-   > **Ubuntu 24.04+ 注意事項**：若 AppArmor 限制了非特權 user namespace（`bwrap --unshare-net` 報權限錯誤），請為 `/usr/bin/bwrap` 建立 AppArmor profile，或在 WSL 中設定 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`。
-2. 啟動 128K 模型伺服器並進入 Pi Lite：
-   ```powershell
-   .\Start-Pi.cmd
-   ```
-3. **驗證 6 項隔離與上網工具**：
-   ```powershell
-   .\Start-Pi.cmd -Verify
-   ```
-   預期輸出 `ALL_LITE_SANDBOX_CHECKS_PASSED`（確認直連外網阻斷、`/mnt/c/Users` 不可見、`/usr` 唯讀、SSRF 阻斷 403、`web_search` 正常、Basalt 128K 回覆正常）。
-
----
-
-### （選用）步驟 6：啟用本機生圖橋接
-
-如果想讓 Pi 透過工具呼叫本機生圖（`Qwen-Image-2.1` 或 `Chroma1-HD`），生圖時會自動暫停 Basalt / `llama-server` 釋放顯存並在完成後恢復：
-
-```powershell
-# 1. 編譯 stable-diffusion.cpp
-.\scripts\image\build-sd-cpp.cmd
-
-# 2. 下載生圖模型（擇一或全下載）
-python .\scripts\image\download_qwen_image21.py --out .\models\image\qwen-image-2.1
-python .\scripts\image\download_chroma.py --out .\models\image\chroma
-
-# 3. 在 .env 設定 ENABLE_IMAGE_BRIDGE=1，再啟動 Start-Pi.cmd
-```
-
----
-
-## 目錄結構
-
-```text
-.
-├── .env.example                    # 本機路徑、CUDA_ARCH、GPU offload 參數範本
-├── Start-Pi.cmd                    # Windows 雙擊入口
-├── AGENT.md                        # AI Agent 協作與維護指南
-├── patches/
-│   ├── llama-cpp-qwen4-loop.patch  # llama.cpp (2ed8d09) Qwen4 Loop/PPL patch
-│   └── UPSTREAM_REFS.md            # 上游倉庫與 commit 紀錄
-├── pi-lite/
-│   ├── setup-wsl-runtime.sh        # 在 WSL 安裝 Node 22、Pi 1.8.0、rg 與 fd
-│   ├── Start-Pi-Lite.ps1           # 隱藏啟動背景推論／生圖服務並進入 bwrap 沙盒
-│   ├── run-pi-bwrap.sh             # bwrap --unshare-net 隔離啟動腳本
-│   ├── gateway-unix.mjs            # 128K 模型代理 + 防 SSRF 上網 / git_clone / 生圖轉發
-│   ├── sock-bridge.mjs             # 沙盒內 Unix Socket 橋接器
-│   ├── wsl-to-win-11441.mjs        # WSL→Windows 本機埠轉發（11441 / 11445）
-│   ├── win-tcp-pipe.cjs            # Windows 端 TCP 管道
-│   ├── web-tools.mjs               # Pi 擴充工具（web_search / web_fetch / git_clone / generate_image）
-│   ├── models.json / settings.json # 128K 模型（5 檔 /think）與自動壓縮設定
-│   └── verify-lite-isolation.mjs   # 6 項隔離與安全自動化驗證
-└── scripts/
-    ├── Start-Basalt-128K.ps1       # 啟停 Basalt NVFP4 128K + MTP（Blackwell 主力）
-    ├── Start-Llama-128K.ps1        # 啟停 llama-server MTP 128K（RTX 30/40 相容備援）
-    ├── build-llama-cpp.cmd         # 自動 clone + patch + 編譯 llama.cpp
-    ├── model/
-    │   ├── source.json             # 主模型 HF 來源與 SHA-256
-    │   └── download_qwen4.py       # 斷點續傳下載主模型與 mmproj
-    ├── mtp/
-    │   ├── fetch_mtp.py            # 下載 MTP 張量
-    │   └── build_mtp_gguf.py       # 組裝獨立 MTP GGUF
-    └── image/
-        ├── build-sd-cpp.cmd        # 編譯 stable-diffusion.cpp
-        ├── download_qwen_image21.py
-        ├── download_chroma.py
-        └── image_bridge.py         # 本機生圖 HTTP 橋接服務
-```
+**工作區預設在倉庫旁的 `QwenWorkspace`。** 一般專案與 Pi 技能可以被修改、刪除。請勿把家目錄、整顆磁碟或私人備份當成工作區。Git 不追蹤工作副本和技能備份。

@@ -45,34 +45,10 @@ $cfgFile = Join-Path $logDir 'basalt-128k.runtime.json'
 $outLog  = Join-Path $logDir 'basalt-128k.out.log'
 $errLog  = Join-Path $logDir 'basalt-128k.err.log'
 
-function Stop-Basalt128K {
-    if (Test-Path $pidFile) {
-        $pidVal = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
-        if ($pidVal -match '^\d+$') {
-            $proc = Get-Process -Id ([int]$pidVal) -ErrorAction SilentlyContinue
-            if ($proc -and ($proc.ProcessName -in @('basalt', 'python'))) {
-                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-                Start-Sleep -Milliseconds 500
-            }
-        }
-        Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
-    }
-    Get-CimInstance Win32_Process -Filter "Name='basalt.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
-        Where-Object {
-            $_.Name -eq 'basalt.exe' -or
-            ($_.Name -eq 'python.exe' -and $_.CommandLine -like "*$basaltDir*" -and ($_.CommandLine -like '*serve.server*' -or $_.CommandLine -like '*server.py*'))
-        } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    for ($w = 0; $w -lt 30; $w++) {
-        if (-not (Get-Process basalt -ErrorAction SilentlyContinue)) { break }
-        Start-Sleep -Milliseconds 400
-    }
-}
-
+. "$repoRoot\scripts\managed-process.ps1"
 if ($Stop) {
-    Stop-Basalt128K
-    Write-Host 'Stopped Basalt 128K.'
-    exit 0
+    Stop-StackProcess -Record $pidFile -Expected $basaltBin -Port $port
+    return
 }
 
 $alreadyHealthy = $false
@@ -86,7 +62,7 @@ if (-not $alreadyHealthy) {
     if (-not (Test-Path $modelPack)) { throw "Basalt pack not found at $modelPack. Download aurel92/Qwen4-35B-A3B-Uncensored-Basalt first." }
     if (-not (Test-Path (Join-Path $basaltPy 'python.exe'))) { throw "Python 3.12+ venv not found at $basaltPy. See README.md." }
 
-    Stop-Basalt128K
+    Assert-PortAvailable -Port $port
     Start-Sleep -Seconds 1
 
     $cfgObj = @{
@@ -123,9 +99,9 @@ if (-not $alreadyHealthy) {
         $env:BASALT_LANGFIX = $langfixBin
     }
     $p = Start-Process -FilePath $basaltBin -WorkingDirectory $basaltDir -ArgumentList @(
-        'serve', '--config', $cfgFile
+        'serve', '--config', ('"'+$cfgFile+'"')
     ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-    Set-Content -Path $pidFile -Value $p.Id -Encoding ascii
+    Save-StackProcess -Process $p -Record $pidFile -Port $port
 
     $ready = $false
     for ($i = 0; $i -lt 120; $i++) {
