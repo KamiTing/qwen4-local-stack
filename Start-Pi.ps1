@@ -49,4 +49,6 @@ Invoke-StackLinux chat $ExtraArgs
         } catch {Write-Warning 'Image service status unknown. Check logs.'}
     }
 }
-if($StackExit -eq 42 -and $managed -and !$borrowed) {& $managed -Stop}
+if($StackExit -eq 42 -and $managed -and !$borrowed) {
+    if ($Recommended) { & $managed -Recommended -Stop } else { & $managed -Stop }
+}

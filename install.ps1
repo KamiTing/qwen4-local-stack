@@ -7,7 +7,7 @@ if ($UseSettings -and (!$Recommended -or $BuildFromSource -or $EngineOnly -or $P
 if ($Recommended -and !$UseSettings) {
     $mode=if($BuildFromSource){'source (VS 2022, CUDA 13, CMake, Ninja)'}else{'prebuilt (GitHub Releases)'}
     $weights=if($EngineOnly){'skipped'}elseif($ModelPath){$ModelPath}else{'models/ from Hugging Face (46,176,597,911 bytes if missing)'}
-    Write-Host "Recommended v1: Basalt 0.7.1 $mode, sm_120, LangFix V4, Adaptive Sampler V2"
+    Write-Host "Recommended v3: Basalt 0.9.0 $mode, sm_120, LangFix V4, Adaptive Sampler V3"
     Write-Host "Qwen4 Uncensored NVFP4, INT8 KV, MTP, xhigh, 131072 tokens. Model: $weights"
     if (!$EngineOnly) {Write-Host "WSL: $Distro, ../QwenRecommendedWorkspace, config/recommended.local.env, port 11441"}
     if ($Plan) {return}

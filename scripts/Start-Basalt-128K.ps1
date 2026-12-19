@@ -92,7 +92,7 @@ try {
 } catch {}
 
 if (-not $alreadyHealthy) {
-    if (-not (Test-Path $basaltBin)) { throw "basalt.exe not found at $basaltBin. Download basalt-v0.7.1-windows-x64.zip first." }
+    if (-not (Test-Path $basaltBin)) { throw "basalt.exe not found at $basaltBin. Run the matching Basalt installer first." }
     if (-not (Test-Path $modelPack)) { throw "Basalt pack not found at $modelPack. Download aurel92/Qwen4-35B-A3B-Uncensored-Basalt first." }
     if (-not (Test-Path (Join-Path $basaltPy 'python.exe'))) { throw "Python 3.12+ venv not found at $basaltPy. See README.md." }
 

@@ -1,0 +1,8 @@
+Qwen4 Local Stack community distribution. Modified sources, 2026-12-19.
+Basalt v0.9.0, MIT. https://github.com/jesdga95/basalt/tree/e013a79b3a598630784c716f058a0db1185e9f2e
+LangFix V4, Apache-2.0. https://github.com/yi-sudo/qwen4-langfix-basalt/tree/bb2d735a5d9b596cdf27711c9502deed9de9c26d
+Modified for Basalt 0.9.0 verifier arena, head capture and exact row recomputation.
+Compiled on Windows x64 for CUDA sm_120 (qwen4exp). Both executables were built from source.
+Adaptive Sampler V3 is a separate Python patch installed by the stack.
+Upstream license texts and third-party notices are included. No Qwen model weights or CUDA DLLs included.
+Community build, not endorsed by the upstream projects.

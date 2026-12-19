@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Run after applying the pinned LangFix patch in a clean Basalt v0.7.1 source tree.
+rem Run after applying the pinned LangFix patch in a clean Basalt v0.9.0 source tree.
 if "%~1"=="" exit /b 2
 if not exist "%~1\include\basalt\models\qwen4exp\kernels\langfix.hpp" exit /b 3
 if defined VSCMD_VER goto toolcheck

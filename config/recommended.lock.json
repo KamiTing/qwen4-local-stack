@@ -1,21 +1,21 @@
 {
-  "tag": "recommended-v1.0.0",
-  "basalt": "7f065b409ba365db6a44ad12d9b7e2fac203439d",
+  "tag": "recommended-v3.0.0",
+  "basalt": "e013a79b3a598630784c716f058a0db1185e9f2e",
   "langfix": "bb2d735a5d9b596cdf27711c9502deed9de9c26d",
   "modelRepo": "aurel92/Qwen4-35B-A3B-Uncensored-Basalt",
   "modelRevision": "ed6892cfea7957ee09a6d11dac88b245ee751df2",
   "modelFile": "Qwen4-35B-A3B-Uncensored-NVFP4.basalt",
   "modelBytes": 46176597911,
-  "engineZip": "basalt-v0.7.1-langfix4-windows-x64-sm120.zip",
+  "engineZip": "basalt-v0.9.0-langfix4-windows-x64-sm120.zip",
   "sha256": {
-    "basalt.zip": "f4f42c0787626befda2ef8d49479601f7d44beaf4426f7db33d8322effb7824d",
-    "basalt-v0.7.1-langfix4-windows-x64-sm120.zip": "62261707bd9e1f5a35ea7f55adad450368f3df015244ed9bc3d000bc9fda05b9",
     "langfix-v4.zip": "8cea243f8106f348f0b8015af22acde325e8b1b230d14f688a2b422abfc33af2",
-    "basalt.exe": "d7245f322ee3bdbab4eca6787959e2e48e8161fdf18a17b7890dfd2e6747d75c",
     "langfix.bin": "87c65fe8caab36934c939a85e4d3f2d84d1126cf25c59c4c52b75d2f2312095f",
-    "langfix.patch": "3e2a3c6ef7be04a6e7a08fb1cd9faf0c9a80486f19ff6ed109a2dd50c8154d1e",
-    "sampler-v2.patch": "b251e2a5727a390049a943e3de2aeb774ca7e0b7d2c7e1b0ff2d2424a1ef42ea",
     "Qwen4-35B-A3B-Uncensored-NVFP4.basalt": "262909db6ae9f1208f942e2c5342b33df2d0e342db55619a126bbf47b1d2165c",
-    "basalt-vision.exe": "4bdee2916522632014327809a1d12867ea26498bab9d9aaadf78738829ca3ae5"
+    "basalt.zip": "5ec429f975465cf192217adc56549a723a2280f62a10ef777ecf135f4b6b9ba6",
+    "basalt-v0.9.0-langfix4-windows-x64-sm120.zip": "09ed8c5b717328295efd5813ba2eb91f22f2442c5a33f53a8d31e15b8996f1aa",
+    "basalt.exe": "1172f183f4c95d9ddfebd95da756bf56e8f68a0aeb6e5f18518739f3c1244306",
+    "basalt-vision.exe": "5c91454e0ffa8aade1afc9453f7c2b194e52b4b4f8d6f3e56d4153356e803740",
+    "langfix-v4-090.patch": "b511f87491e117840414b2374e81178f5e9bf0ef9c2aceee60eddca20515e708",
+    "adaptive-v3.patch": "6ae99742de3d02e3622cbebfc8a4de77ab9f67815147b63b93c5d26c00a47395"
   }
 }

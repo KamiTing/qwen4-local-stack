@@ -48,6 +48,8 @@ exit
 
 ## Recommended 一鍵方案
 
+目前 Recommended V3 使用 Basalt 0.9.0 + LangFix V4 + Adaptive Sampler V3。升級前確認現有服務、模型與工作區，保留舊版原目錄。依[升級與回退](docs/recommended.md#升級與回退)操作，V2 使用 recommended-v1.0.0。現有設定檔不會因 git pull 自動改用 V3。不要另建 V2 桌面捷徑。
+
 使用者指定 Recommended、重現現用 NVFP4 配置或自行編譯時，完成上面兩節後走這條路。先讀 [一鍵安裝與完整編譯指南](docs/recommended.md)。這條路涵蓋第 3、4 節的 Pi 與模型準備。不要再重複安裝舊後端或對已修改的檔案重套補丁。
 
 1. 核對 NVIDIA compute capability 12.0、CUDA 13 的兩個 cuBLAS DLL、Visual C++ x64、Windows curl 和 Python 3.12 x64，確認使用者的 WSL 名稱及空間。查看 [來源與 SHA-256](config/recommended.lock.json)。純查詢用 `-Plan`。如只需引擎，加入 `-EngineOnly`。
@@ -70,6 +72,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Recommen
 逐項核對 `ENGINE_OK`、`SANDBOX_OK`、`PI_RPC_OK qwen4-mtp:128k xhigh`。引擎設定應有 `kv=int8`、`max-context=131072`、`drafter=mtp`、`pool-workers=8`、`resident-budget-gib=9`。確認 `BASALT_LANGFIX` 指向經核對的 V4 檔案，`serve/reasoning_sampler.py` 存在。未啟動模型前不要聲稱已測推理。
 
 雙擊 `Start-Recommended.cmd` 或執行 `.\Start-Pi.ps1 -Recommended`。依第 5 至 7 節檢查服務與技能時，同樣將 `-Recommended` 傳給 Start-Pi、Skill-History 與 Start-Basalt-128K。使用 `config/recommended.local.env` 和獨立的 `../QwenRecommendedWorkspace`。需要改選配時編輯該檔，執行 `.\install.ps1 -Recommended -UseSettings`。原有 `.env` 不會被覆蓋。重新完整安裝會備份有差異的 Recommended 設定後再產生新設定。回復步驟見 [驗證和回復](docs/recommended.md#驗證和回復)。
+
+V3 驗收需確認服務樹中有 `class AdaptiveV3` 和 `BASALT_V3_MAX_CODEBLOCKS=8` 的啟動設定。送出 xhigh 短題後核對 `[adaptive-v3] xhigh monitor on`。確認長答、工具呼叫、圖片理解符合預期。要啟用圖片切換，依 [Recommended 與 ComfyUI](docs/recommended.md#recommended-與-comfyui) 設定並測試。啟動和回載都應使用同版設定，禁止混用手動 .env 和 Recommended。復原前先停止自己啟動的閒置服務。
 
 ## 3. 設定與安裝 base
 
@@ -120,7 +124,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Pi.ps1 -Smoke
 
 保留 `QWEN4_BACKEND=external`。在 .env 設好 `LLAMA_PORT`。若已有服務的名稱或能力不符，請先調整該服務或另選埠，不要直接殺掉程序。Pi 不會替 external 啟停程序。若是新機但沒有模型，可先做第 5 節模擬驗證。
 
-### B. Basalt 0.7.1，Windows NVFP4
+### B. 舊版手動選項 Basalt 0.7.1，Windows NVFP4
 
 先核對 [Basalt 0.7.1 發行頁](https://github.com/jesdga95/basalt/releases/tag/v0.7.1) 與 GPU 支援。此配方以 Blackwell、CUDA 13 相容環境為目標。使用 [模型來源頁](https://huggingface.co/aurel92/Qwen4-35B-A3B-Uncensored-Basalt) 的單檔 NVFP4，約 43 GiB，另留快取與解壓空間。使用者已有同檔時可直接設絕對路徑。以下手動流程自行下載模型。Recommended 可自動下載。
 

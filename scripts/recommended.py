@@ -9,15 +9,19 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import tomllib
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT / "config/recommended.lock.json").read_text("utf-8"))
-BASE = ROOT / "third_party/recommended-v1"
+BASE = ROOT / "third_party/recommended-v3"
 CACHE = BASE / "cache"
 RELEASE = "https://github.com/KamiTing/qwen4-local-stack/releases/download/" + LOCK["tag"]
 LF = "https://raw.githubusercontent.com/yi-sudo/qwen4-langfix-basalt/" + LOCK["langfix"]
-SAMPLER = ROOT / "backends/basalt/0.7.1/sampler-v2.patch"
+SAMPLER = ROOT / "backends/basalt/0.9.0/adaptive-v3.patch"
+
+
+NATIVE = SAMPLER.with_name("langfix-v4-090.patch")
 
 
 def check(path, key):
@@ -50,7 +54,7 @@ def patch(tree, file):
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(tree.parent))
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
         env.pop(key, None)
-    cmd = ["git", "-C", tree, "apply", "--no-index", "--whitespace=nowarn"]
+    cmd = ["git", "-C", tree, "-c", "core.autocrlf=false", "apply", "--no-index", "--whitespace=nowarn"]
     for args in (["--check"], []):
         subprocess.run([*cmd, *args, file], env=env, check=True)
 
@@ -63,7 +67,7 @@ def prepare(source):
         src = fetch("https://codeload.github.com/jesdga95/basalt/zip/" + LOCK["basalt"],
                     CACHE / "basalt.zip")
         if source:
-            native = fetch(LF + "/langfix.patch", CACHE / "langfix.patch")
+            native = check(NATIVE, NATIVE.name)
             probe = fetch(LF + "/langfix.bin", CACHE / "langfix.bin")
         else:
             engine = fetch(RELEASE + "/" + LOCK["engineZip"], CACHE / LOCK["engineZip"])
@@ -89,25 +93,27 @@ def prepare(source):
     if (tree / ".stack-version").read_text("ascii") != LOCK["tag"]:
         raise SystemExit("Existing installation version mismatch.")
     if not (tree / "serve/reasoning_sampler.py").is_file():
-        raise SystemExit("Sampler V2 missing.")
+        raise SystemExit("Sampler V3 missing.")
     check(tree / "langfix.bin", "langfix.bin")
     if source:
         subprocess.run(["cmd.exe", "/d", "/c", r".\scripts\Build-Engine.cmd",
-                        r"third_party\recommended-v1\source"], check=True, cwd=ROOT)
+                        r"third_party\recommended-v3\source"], check=True, cwd=ROOT)
     else:
         check(exe, "basalt.exe")
         check(tree / "bin/basalt-vision.exe", "basalt-vision.exe")
     version = subprocess.check_output([exe, "--version"], cwd=tree, stderr=subprocess.STDOUT)
-    if b"0.7.1" not in version:
+    if b"0.9.0" not in version:
         raise SystemExit("Unexpected engine version.")
     py = BASE / "venv/Scripts/python.exe"
     if not py.exists():
         subprocess.run([sys.executable, "-m", "venv", py.parents[1]], check=True)
+    # v0.9.0 pins its runtime dependencies in pyproject.toml.
+    deps = tomllib.loads((tree / "pyproject.toml").read_text("utf-8"))["project"]["dependencies"]
     subprocess.run([py, "-m", "pip", "install", "--disable-pip-version-check",
-                    "--only-binary=:all:", "-r", tree / "requirements.txt"], check=True)
+                    "--only-binary=:all:", *deps], check=True)
     subprocess.run([py, "-m", "pip", "check"], check=True)
     subprocess.run([py, "-m", "compileall", "-q", tree / "serve"], check=True)
-    subprocess.run([py, "-c", "import serve.handler, serve.reasoning_sampler"], cwd=tree, check=True)
+    subprocess.run([py, "-c", "import serve.handler; from serve.reasoning_sampler import AdaptiveV3"], cwd=tree, check=True)
     print("ENGINE_OK", tree, flush=True)
     return tree
 
@@ -137,7 +143,7 @@ def main():
                   PROFILE="recommended", QWEN4_BACKEND="basalt", BASALT_DIR=tree,
                   BASALT_PY312_SCRIPTS=BASE / "venv/Scripts", BASALT_MODEL=model,
                   BASALT_LANGFIX=tree / "langfix.bin", BASALT_DRAFTER="mtp",
-                  BASALT_RESIDENT_BUDGET_GIB=9, BASALT_POOL_WORKERS=8,
+                  BASALT_RESIDENT_BUDGET_GIB=9, BASALT_POOL_WORKERS=8, BASALT_V3_MAX_CODEBLOCKS=8,
                   QWEN4_CTX_SIZE=131072, THINKING="xhigh", LLAMA_PORT=11441)
     lines = []
     for line in (ROOT / ".env.example").read_text("utf-8").splitlines():

@@ -57,3 +57,16 @@ def render(dest, prompt, width, height, seed, steps):
                 out.write(data)
             return
     raise TimeoutError('ComfyUI job timed out')
+
+
+def release_idle():
+    """An exclusive swap must not unload a shared ComfyUI job."""
+    with urllib.request.urlopen(BASE + '/queue', timeout=5) as reply:
+        queue = json.load(reply)
+    if queue['queue_running'] or queue['queue_pending']:
+        raise RuntimeError('ComfyUI still busy. Restart the model when its queue clears.')
+    data = json.dumps({'unload_models': True, 'free_memory': True}).encode()
+    req = urllib.request.Request(BASE + '/free', data=data, headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=10):
+        pass
+    time.sleep(1)

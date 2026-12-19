@@ -30,6 +30,13 @@ def _backend_script():
     return START_LLAMA_PS1 if BACKEND in ("llama", "llamacpp", "llama.cpp") else START_BASALT_PS1
 
 
+def _backend_command():
+    args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script()]
+    if os.environ.get("IMAGE_STACK_RECOMMENDED") == "1" and _backend_script() == START_BASALT_PS1:
+        args.append("-Recommended")
+    return args
+
+
 def http_ok(url, timeout=2):
     try:
         with urllib.request.urlopen(url, timeout=timeout) as r:
@@ -53,7 +60,7 @@ def detect_and_unload_llm():
         return None
     if http_ok(f"http://127.0.0.1:{LLAMA_PORT}/v1/models") or http_ok(f"http://127.0.0.1:{LLAMA_PORT}/health"):
         res = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script(), "-Stop"],
+            [*_backend_command(), "-Stop"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -72,23 +79,16 @@ def detect_and_unload_llm():
 
 
 def restore_llm(target):
-    if target:
-        try:
-            # Never use stderr=subprocess.PIPE here; detached basalt/llama-server inherits the pipe handle
-            # on Windows and causes subprocess.run() to hang until timeout waiting for EOF.
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _backend_script()],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=180,
-                creationflags=NO_WINDOW,
-                close_fds=True,
-            )
-            if res.returncode != 0:
-                print(f"[image-bridge] WARNING: restore_llm exited {res.returncode}", flush=True)
-        except Exception as e:
-            print(f"[image-bridge] WARNING: restore_llm failed: {e}", flush=True)
+    if not target:
+        return
+    if os.environ.get("IMAGE_ENGINE") == "comfy":
+        from comfy import release_idle
+        release_idle()
+    # The detached engine must not inherit pipes from the bridge.
+    subprocess.run(_backend_command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=450, creationflags=NO_WINDOW,
+                   close_fds=True, check=True)
+
 
 def round_mult(val, lo, hi, mult, default):
     try:
@@ -221,6 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.send_json(500, {"error": str(e)})
                 return
+            error = None
             try:
                 if os.environ.get("IMAGE_ENGINE") == "comfy":
                     from comfy import render
@@ -231,14 +232,17 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
                 if proc.returncode != 0 or not out_path.exists():
-                    tail = (proc.stderr or proc.stdout)[-800:]
-                    self.send_json(500, {"error": f"sd-cli failed (code {proc.returncode})", "log": tail})
-                    return
+                    raise RuntimeError("sd-cli failed: " + (proc.stderr or proc.stdout)[-480:])
             except Exception as exc:
-                self.send_json(500, {"error": str(exc)[:512]})
-                return
+                error = str(exc)[:512]
             finally:
-                restore_llm(prev_llm)
+                try:
+                    restore_llm(prev_llm)
+                except Exception as exc:
+                    error = (error + " | " if error else "") + "Backend restore failed: " + str(exc)[:320]
+            if error:
+                self.send_json(500, {"error": error, "saved_image": out_path.name if out_path.is_file() else None})
+                return
 
             elapsed = round(time.monotonic() - t0, 2)
             self.send_json(200, {

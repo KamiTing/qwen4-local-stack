@@ -8,6 +8,7 @@ if ($settings.IMAGE_ENGINE -eq 'comfy'){
     if (!(Test-Path -LiteralPath $env:IMAGE_RECIPE -PathType Leaf)){throw 'Missing IMAGE_RECIPE'}
 }
 if (!(Test-Path -LiteralPath "$ws\.qwen-stack" -PathType Leaf)) {throw 'Run install.ps1 first'}
+$env:IMAGE_STACK_RECOMMENDED=if ($Recommended) {'1'} else {'0'}
 $env:IMAGE_INSTANCE=[guid]::NewGuid().ToString('N')
 if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){throw "Image port $port in use. Do not reuse unknown services."}
 $logs=Join-Path $root 'logs'

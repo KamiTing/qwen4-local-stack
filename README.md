@@ -6,14 +6,17 @@
 
 ## Recommended 一鍵安裝
 
-適用於 Windows x64、WSL2 Ubuntu、NVIDIA sm_120 和 CUDA 13。先完成 [環境準備](docs/recommended.md#第一次安裝)，下載 [版本原始碼](https://github.com/KamiTing/qwen4-local-stack/archive/refs/tags/recommended-v1.0.0.zip) 並解壓，或使用 Git clone。
+適用於 Windows x64、WSL2 Ubuntu、NVIDIA sm_120 和 CUDA 13。先完成 [環境準備](docs/recommended.md#第一次安裝)，下載 [版本原始碼](https://github.com/KamiTing/qwen4-local-stack/archive/refs/tags/recommended-v3.0.0.zip) 並解壓，或使用 Git clone。
 
-1. 雙擊 [Install-Recommended.cmd](Install-Recommended.cmd)。自動安裝 Basalt 0.7.1、LangFix V4、Adaptive Reasoning Sampler V2 與 Pi。缺少模型時會下載約 **43 GiB** 的 Qwen4-35B-A3B-Uncensored NVFP4。
+1. 雙擊 [Install-Recommended.cmd](Install-Recommended.cmd)。自動安裝 Basalt 0.9.0、LangFix V4、Adaptive Reasoning Sampler V3 與 Pi。缺少模型時會下載約 **43 GiB** 的 Qwen4-35B-A3B-Uncensored NVFP4。
 2. 通過檢查後雙擊 [Start-Recommended.cmd](Start-Recommended.cmd)。預設 **128K、INT8 KV、MTP、xhigh**。原本 `.env` 與 `Start-Pi.cmd` 可繼續使用。
 
 已有權重可用 `-ModelPath`。想自己編譯可用 `-BuildFromSource`，也提供手動 CMake 步驟。
 
-**[詳細安裝與自行編譯](docs/recommended.md)** · [GitHub Releases 與校驗檔](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v1.0.0) · [版本鎖定檔](config/recommended.lock.json)
+**[詳細安裝與自行編譯](docs/recommended.md)** · [GitHub Releases 與校驗檔](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v3.0.0) · [版本鎖定檔](config/recommended.lock.json)
+
+V3 在 Qwen4 xhigh 監控推理及整段正文，保留官方單一 token 防護。舊版請使用 [V2 發行頁](https://github.com/KamiTing/qwen4-local-stack/releases/tag/recommended-v1.0.0) 或參考[升級與回退](docs/recommended.md#升級與回退)。[功能、限制與測試](backends/basalt/0.9.0/README.md)。
+
 
 ### 交給 Agent 安裝
 
